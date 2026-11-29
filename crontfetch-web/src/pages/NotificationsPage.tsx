@@ -1,14 +1,16 @@
-import PagePlaceholder from '../components/PagePlaceholder'
 import TelegramConnect from '../components/TelegramConnect'
 
 function NotificationsPage() {
   return (
-    <PagePlaceholder
-      title="Notifications"
-      description="Choose where job alerts go. Alerts you may have missed will also appear here, kept for 5 days."
-    >
-      <TelegramConnect />
-    </PagePlaceholder>
+    <section className="dashboard">
+      <div className="container">
+        <div className="dashboard__header">
+          <h1>Notifications</h1>
+          <p>Choose where your job alerts go.</p>
+        </div>
+        <TelegramConnect />
+      </div>
+    </section>
   )
 }
 

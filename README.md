@@ -7,7 +7,7 @@ CronFetch is a full-stack automated career page tracker that scans company board
 
 **Automated Sync:** The backend scans every tracked company on a schedule (`FETCH_INTERVAL_HOURS`, default 1 hour) and records each job it finds, so only genuinely new postings trigger an alert.
 
-**Telegram Notifications:** Automatically pushes new matching job postings directly to your Telegram chat.
+**Telegram Notifications:** Each user connects their own Telegram in two taps (Connect, then Start), and new matching jobs for their companies are sent only to them.
 
 **Jobs Around Me:** A map of company offices near your location, built on free OpenStreetMap data. Track a nearby company in one click: CronFetch looks up its career page for you.
 
@@ -54,11 +54,10 @@ DATABASE_URL=postgres://cronfetch:cronfetch@localhost:5433/cronfetch
 JWT_SECRET=your_jwt_secret
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 TELEGRAM_BOT_TOKEN=your_bot_token
-TELEGRAM_CHAT_ID=your_chat_id
 FETCH_INTERVAL_HOURS=1
 ```
 
-Background sync is disabled unless both Telegram variables are set.
+Background sync and the Telegram bot are disabled unless `TELEGRAM_BOT_TOKEN` is set. Each user connects their own Telegram from the Notifications page.
 
 ```bash
 cd cron-fetch
