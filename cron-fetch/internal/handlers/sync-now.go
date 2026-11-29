@@ -49,9 +49,10 @@ func (c *cooldown) allow(userID string, now time.Time) bool {
 
 // RunNowHandler handles POST /run-now: checks all of the caller's companies
 // for new matching jobs right away, the same way the background sync does,
-// including Telegram alerts. It runs the companies one after another, so it
-// can take a while; one company's failure doesn't stop the rest.
-func RunNowHandler(pool *pgxpool.Pool, botToken, chatID string) http.HandlerFunc {
+// with Telegram alerts to the caller's own chat. It runs the companies one
+// after another, so it can take a while; one company's failure doesn't stop
+// the rest.
+func RunNowHandler(pool *pgxpool.Pool, botToken string) http.HandlerFunc {
 	limiter := &cooldown{last: make(map[string]time.Time)}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -63,8 +64,24 @@ func RunNowHandler(pool *pgxpool.Pool, botToken, chatID string) http.HandlerFunc
 
 		// Without Telegram, new jobs would be recorded as seen and their
 		// alerts lost for good, so refuse instead.
-		if botToken == "" || chatID == "" {
+		if botToken == "" {
 			writeError(w, http.StatusServiceUnavailable, "job alerts are not configured on the server")
+			return
+		}
+
+		// Checked before the cooldown, so a refused click doesn't use it up.
+		var chatID string
+		err := pool.QueryRow(r.Context(),
+			`SELECT coalesce(telegram_chat_id, '') FROM users WHERE id = $1`,
+			claims.UserID,
+		).Scan(&chatID)
+		if err != nil {
+			slog.Error("run-now: looking up telegram chat", "error", err, "user_id", claims.UserID)
+			writeError(w, http.StatusInternalServerError, "could not look up your telegram connection")
+			return
+		}
+		if chatID == "" {
+			writeError(w, http.StatusConflict, "connect Telegram on the Notifications page first, so new jobs can reach you")
 			return
 		}
 

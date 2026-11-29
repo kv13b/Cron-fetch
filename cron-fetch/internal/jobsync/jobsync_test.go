@@ -10,10 +10,11 @@ import (
 
 // TestSyncCompanyByID_NotifiesOnlyNewJobs is a manual verification tool, not
 // part of routine CI: it needs a real database with an already-tracked
-// company (so it has a baseline to compare against), a real Telegram bot,
-// and it actually sends a message. Point it at one via env vars:
+// company (so it has a baseline to compare against) whose owner has
+// connected Telegram, a real Telegram bot, and it actually sends a message
+// to that owner. Point it at one via env vars:
 //
-//	DATABASE_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, JOBSYNC_TEST_COMPANY_ID
+//	DATABASE_URL, TELEGRAM_BOT_TOKEN, JOBSYNC_TEST_COMPANY_ID
 //
 // It deletes one already-recorded job for that company (simulating "this
 // one looks new again"), re-syncs, and checks that exactly that job was
@@ -22,10 +23,9 @@ import (
 func TestSyncCompanyByID_NotifiesOnlyNewJobs(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")
 	token := os.Getenv("TELEGRAM_BOT_TOKEN")
-	chatID := os.Getenv("TELEGRAM_CHAT_ID")
 	companyID := os.Getenv("JOBSYNC_TEST_COMPANY_ID")
-	if dbURL == "" || token == "" || chatID == "" || companyID == "" {
-		t.Skip("DATABASE_URL/TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID/JOBSYNC_TEST_COMPANY_ID not set")
+	if dbURL == "" || token == "" || companyID == "" {
+		t.Skip("DATABASE_URL/TELEGRAM_BOT_TOKEN/JOBSYNC_TEST_COMPANY_ID not set")
 	}
 
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestSyncCompanyByID_NotifiesOnlyNewJobs(t *testing.T) {
 	}
 	t.Logf("removed job %s to simulate it appearing as new", externalID)
 
-	if err := SyncCompanyByID(ctx, pool, token, chatID, companyID); err != nil {
+	if err := SyncCompanyByID(ctx, pool, token, companyID); err != nil {
 		t.Fatalf("SyncCompanyByID() error = %v", err)
 	}
 

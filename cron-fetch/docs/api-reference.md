@@ -236,8 +236,9 @@ more; a company that fails is listed and the rest still run.
 | Status | Body | When |
 |---|---|---|
 | 401 | `{"error":"missing or invalid authorization token"}` | |
+| 409 | `{"error":"connect Telegram on the Notifications page first, so new jobs can reach you"}` | the caller hasn't connected Telegram; checked before the cooldown |
 | 429 | `{"error":"please wait a minute before syncing again"}` | the same user synced less than a minute ago |
-| 503 | `{"error":"job alerts are not configured on the server"}` | `TELEGRAM_BOT_TOKEN` or `TELEGRAM_CHAT_ID` isn't set |
+| 503 | `{"error":"job alerts are not configured on the server"}` | `TELEGRAM_BOT_TOKEN` isn't set |
 
 ---
 

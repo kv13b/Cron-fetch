@@ -100,11 +100,10 @@ For the full list of endpoints and exactly what each does, see
 
 ## Scalability and multi-tenancy
 
-- **Notifications are not per-user.** A single fixed `TELEGRAM_CHAT_ID`
-  receives every notification for every user's tracked companies. This
-  matches the tool's current scope (one person's own use), but would need a
-  `telegram_chat_id` per user (and its own opt-in/verification flow) to
-  support multiple people meaningfully.
+- **Notifications are per user.** Each user links their own Telegram chat
+  with a one-time code (`/start <code>`), and alerts go only to them. The
+  bot listener uses long polling, which works for one API instance only;
+  running several would need a webhook instead.
 - **The `jobs` table grows without bound.** Nothing prunes old job records,
   even for postings long since filled or removed. `jobs.last_seen_at` is now
   kept up to date, which is the basis for pruning later.

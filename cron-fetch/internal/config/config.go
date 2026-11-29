@@ -18,7 +18,6 @@ const defaultFetchInterval = time.Hour
 type Config struct {
 	DatabaseURL      string
 	TelegramBotToken string
-	TelegramChatID   string
 	JWTSecret        string
 	FetchInterval    time.Duration
 	// CORSAllowedOrigins lists the browser origins allowed to call the API.
@@ -34,7 +33,6 @@ func Load() (Config, error) {
 	cfg := Config{
 		DatabaseURL:      os.Getenv("DATABASE_URL"),
 		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
-		TelegramChatID:   os.Getenv("TELEGRAM_CHAT_ID"),
 		JWTSecret:        os.Getenv("JWT_SECRET"),
 		FetchInterval:    defaultFetchInterval,
 	}

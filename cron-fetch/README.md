@@ -21,13 +21,13 @@ for an overview of what it does and its current limitations.
    DATABASE_URL=postgres://cronfetch:cronfetch@localhost:5433/cronfetch?sslmode=disable
    JWT_SECRET=some-long-random-string
    TELEGRAM_BOT_TOKEN=your-bot-token
-   TELEGRAM_CHAT_ID=your-chat-id
    FETCH_INTERVAL_HOURS=1
    ```
    `DATABASE_URL` and `JWT_SECRET` are required; the app refuses to start
-   without them. `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` are optional — if
-   either is missing, the background job-sync loop is disabled (logged as a
-   warning) and everything else still works. `FETCH_INTERVAL_HOURS` defaults
+   without them. `TELEGRAM_BOT_TOKEN` is optional — without it, the
+   background job sync and the Telegram bot listener are disabled (logged as
+   a warning) and everything else still works. Each user connects their own
+   Telegram chat from the Notifications page, and alerts go only to them. `FETCH_INTERVAL_HOURS` defaults
    to `1` if omitted; decimals are allowed (e.g. `0.5` for every 30 minutes).
 3. Install Go dependencies:
    ```
@@ -145,8 +145,8 @@ go test ./...
 
 Some tests (marked "Live" in their names, e.g. in `internal/fetcher`) call
 real career sites and, for Telegram, can send a real message if
-`TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` are set in the environment running
-the tests. They need internet access and aren't meant for routine CI.
+`TELEGRAM_BOT_TOKEN` (plus `TELEGRAM_CHAT_ID`, used only by that test) is
+set in the environment running the tests. They need internet access and aren't meant for routine CI.
 
 ## Running with Docker
 
@@ -166,7 +166,6 @@ docker run --rm -p 8080:8080 \
   -e DATABASE_URL="postgres://cronfetch:cronfetch@cron-fetch-postgres-1:5432/cronfetch?sslmode=disable" \
   -e JWT_SECRET="some-long-random-string" \
   -e TELEGRAM_BOT_TOKEN="your-bot-token" \
-  -e TELEGRAM_CHAT_ID="your-chat-id" \
   cronfetch:local
 ```
 
@@ -187,7 +186,7 @@ Currently deployed as: **Render** (the app, via the `Dockerfile`) + **Neon**
   - **Health Check Path:** `/health`
   - **Environment variables:** set `DATABASE_URL` (the Neon string),
     `JWT_SECRET` (a real random value — as one line, with nothing else in
-    the field), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and optionally
+    the field), `TELEGRAM_BOT_TOKEN`, and optionally
     `FETCH_INTERVAL_HOURS`. Render supplies `PORT` itself; the app already
     reads it.
 - **Keep-alive:** Render's free tier sleeps the app after 15 minutes idle,

@@ -18,11 +18,12 @@ import (
 // the same amount of a career site as a manual jobs request would.
 const maxPagesPerFetch = 100
 
-// SyncAll checks every tracked company (across all users) for new matching
-// jobs and notifies about them. It logs and continues past a single
-// company's failure, so one broken career site doesn't stop the rest.
-func SyncAll(ctx context.Context, pool *pgxpool.Pool, botToken, chatID string) {
-	companies, err := listAllCompanies(ctx, pool)
+// SyncAll checks every tracked company whose owner has connected Telegram
+// for new matching jobs, and alerts each owner in their own chat. It logs
+// and continues past a single company's failure, so one broken career site
+// doesn't stop the rest.
+func SyncAll(ctx context.Context, pool *pgxpool.Pool, botToken string) {
+	companies, err := listConnectedCompanies(ctx, pool)
 	if err != nil {
 		slog.Error("jobsync: listing companies", "error", err)
 		return
@@ -30,21 +31,24 @@ func SyncAll(ctx context.Context, pool *pgxpool.Pool, botToken, chatID string) {
 
 	slog.Info("jobsync: starting sync", "companies", len(companies))
 	for _, c := range companies {
-		if _, err := SyncCompany(ctx, pool, botToken, chatID, c); err != nil {
+		if _, err := SyncCompany(ctx, pool, botToken, c.ChatID, c.Company); err != nil {
 			slog.Error("jobsync: syncing company", "error", err, "company_id", c.ID, "name", c.Name)
 		}
 	}
 }
 
 // SyncCompanyByID runs the same check-and-notify cycle as SyncAll, but for
-// one company. Useful for an on-demand "check now" trigger, or to verify
-// the sync logic against a single company without waiting for a full run.
-func SyncCompanyByID(ctx context.Context, pool *pgxpool.Pool, botToken, chatID, companyID string) error {
+// one company, alerting its owner. Useful to verify the sync logic against a
+// single company without waiting for a full run.
+func SyncCompanyByID(ctx context.Context, pool *pgxpool.Pool, botToken, companyID string) error {
 	c, err := getCompanyByID(ctx, pool, companyID)
 	if err != nil {
 		return fmt.Errorf("looking up company: %w", err)
 	}
-	_, err = SyncCompany(ctx, pool, botToken, chatID, c)
+	if c.ChatID == "" {
+		return fmt.Errorf("the company's owner hasn't connected Telegram")
+	}
+	_, err = SyncCompany(ctx, pool, botToken, c.ChatID, c.Company)
 	return err
 }
 

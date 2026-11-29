@@ -159,8 +159,10 @@ across all users:
 5. Every job seen again has its `last_seen_at` refreshed (and `closed_at`
    cleared). Nothing sets `closed_at` yet.
 
-Notifications go to a single fixed Telegram chat (`TELEGRAM_CHAT_ID`), not
-per-user — see [non-functional-requirements.md](non-functional-requirements.md).
+Notifications are per user: each company's alerts go to the Telegram chat
+its owner connected (`users.telegram_chat_id`, set when they tap Start on a
+Connect link). The background sync skips companies whose owner hasn't
+connected, so their jobs aren't recorded as seen without an alert.
 
 ## Locations and nearby companies
 

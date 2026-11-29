@@ -9,12 +9,27 @@ import (
 	"github.com/kv13b/Crontfetch/internal/models"
 )
 
-// listAllCompanies returns every tracked company across all users, since
-// syncing is a background job rather than a per-user request.
-func listAllCompanies(ctx context.Context, pool *pgxpool.Pool) ([]models.Company, error) {
+// ownedCompany is a company plus the Telegram chat its owner connected, so
+// each company's alerts go to the person tracking it. ChatID is "" if the
+// owner hasn't connected Telegram.
+type ownedCompany struct {
+	models.Company
+	ChatID string
+}
+
+// syncCompanyColumns and scanOwnedCompany must stay in the same order.
+const syncCompanyColumns = `c.id, c.name, c.career_url, c.platform, c.board,
+	c.min_experience_years, c.max_experience_years, c.roles, c.locations,
+	coalesce(u.telegram_chat_id, '')`
+
+// listConnectedCompanies returns every tracked company whose owner has
+// connected Telegram, across all users. Companies of owners who haven't are
+// left out, so their jobs aren't recorded as seen without an alert.
+func listConnectedCompanies(ctx context.Context, pool *pgxpool.Pool) ([]ownedCompany, error) {
 	const query = `
-		SELECT id, name, career_url, platform, board, min_experience_years, max_experience_years, roles, locations
-		FROM companies
+		SELECT ` + syncCompanyColumns + `
+		FROM companies c JOIN users u ON u.id = c.user_id
+		WHERE u.telegram_chat_id IS NOT NULL
 	`
 
 	rows, err := pool.Query(ctx, query)
@@ -23,9 +38,9 @@ func listAllCompanies(ctx context.Context, pool *pgxpool.Pool) ([]models.Company
 	}
 	defer rows.Close()
 
-	companies := make([]models.Company, 0)
+	companies := make([]ownedCompany, 0)
 	for rows.Next() {
-		c, err := scanSyncCompany(rows)
+		c, err := scanOwnedCompany(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -34,16 +49,16 @@ func listAllCompanies(ctx context.Context, pool *pgxpool.Pool) ([]models.Company
 	return companies, rows.Err()
 }
 
-// getCompanyByID reads one company by id, regardless of owner — jobsync is
-// a background job, not a per-user request.
-func getCompanyByID(ctx context.Context, pool *pgxpool.Pool, id string) (models.Company, error) {
+// getCompanyByID reads one company by id with its owner's chat, regardless
+// of owner — jobsync is a background job, not a per-user request.
+func getCompanyByID(ctx context.Context, pool *pgxpool.Pool, id string) (ownedCompany, error) {
 	const query = `
-		SELECT id, name, career_url, platform, board, min_experience_years, max_experience_years, roles, locations
-		FROM companies
-		WHERE id = $1
+		SELECT ` + syncCompanyColumns + `
+		FROM companies c JOIN users u ON u.id = c.user_id
+		WHERE c.id = $1
 	`
 
-	return scanSyncCompany(pool.QueryRow(ctx, query, id))
+	return scanOwnedCompany(pool.QueryRow(ctx, query, id))
 }
 
 // rowScanner is satisfied by both pgx.Row and pgx.Rows.
@@ -51,10 +66,10 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanSyncCompany(row rowScanner) (models.Company, error) {
-	var c models.Company
+func scanOwnedCompany(row rowScanner) (ownedCompany, error) {
+	var c ownedCompany
 	err := row.Scan(&c.ID, &c.Name, &c.CareerURL, &c.Platform, &c.Board,
-		&c.MinExperienceYears, &c.MaxExperienceYears, &c.Roles, &c.Locations)
+		&c.MinExperienceYears, &c.MaxExperienceYears, &c.Roles, &c.Locations, &c.ChatID)
 	return c, err
 }
 

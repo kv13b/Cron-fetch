@@ -38,12 +38,10 @@ func main() {
 	defer pool.Close()
 	slog.Info("connected to database")
 
-	if cfg.TelegramBotToken == "" || cfg.TelegramChatID == "" {
-		slog.Warn("jobsync: disabled, TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set")
+	if cfg.TelegramBotToken == "" {
+		slog.Warn("jobsync and telegram bot: disabled, TELEGRAM_BOT_TOKEN not set")
 	} else {
 		go runJobSync(ctx, pool, cfg)
-	}
-	if cfg.TelegramBotToken != "" {
 		go telegrambot.Listen(ctx, pool, cfg.TelegramBotToken)
 	}
 
@@ -72,7 +70,7 @@ func main() {
 	mux.Handle("GET /nearby", middleware.Auth(cfg.JWTSecret)(handlers.Nearby(pool)))
 	mux.Handle("GET /career-page", middleware.Auth(cfg.JWTSecret)(handlers.FindCareerPage()))
 	mux.Handle("GET /nearby/places", middleware.Auth(cfg.JWTSecret)(handlers.NearbyPlaces(places)))
-	mux.Handle("POST /run-now", middleware.Auth(cfg.JWTSecret)(handlers.RunNowHandler(pool, cfg.TelegramBotToken, cfg.TelegramChatID)))
+	mux.Handle("POST /run-now", middleware.Auth(cfg.JWTSecret)(handlers.RunNowHandler(pool, cfg.TelegramBotToken)))
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -95,7 +93,7 @@ func runJobSync(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) {
 	defer ticker.Stop()
 
 	for {
-		jobsync.SyncAll(ctx, pool, cfg.TelegramBotToken, cfg.TelegramChatID)
+		jobsync.SyncAll(ctx, pool, cfg.TelegramBotToken)
 		<-ticker.C
 	}
 }
