@@ -628,6 +628,11 @@
   font-size: var(--fs-xl);
 }
 
+.telegram-connect--banner {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
 .telegram-connect__actions {
   display: flex;
   flex-wrap: wrap;

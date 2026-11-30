@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import TelegramConnect from "../components/TelegramConnect";
 import { fetchPreferences } from "../services/profileService";
 import { runSyncNow } from "../services/syncService";
 import type { SyncResult } from "../services/syncService";
@@ -147,6 +148,8 @@ function DashboardPage() {
   return (
     <section className="dashboard">
       <div className="container">
+        <TelegramConnect variant="banner" />
+
         {/* Header Section */}
         <div className="dashboard__top-bar">
           <div>

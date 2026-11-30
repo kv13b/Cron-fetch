@@ -14,9 +14,11 @@ const POLL_MS = 3000
 
 // Connect, wait for Start, connected. The user never sees a token or chat ID:
 // the link carries a one-time code that tells the server who tapped Start.
-function TelegramConnect() {
+function TelegramConnect({ variant = 'card' }: { variant?: 'card' | 'banner' }) {
   const token = useAppSelector((s) => s.auth.token)
   const [status, setStatus] = useState<Status>('loading')
+  // Set when the user connects here, so the banner can confirm it once.
+  const [justConnected, setJustConnected] = useState(false)
   const [link, setLink] = useState<TelegramLink | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -50,7 +52,9 @@ function TelegramConnect() {
       }
       fetchTelegramStatus(token)
         .then((s) => {
-          if (s.connected) setStatus('connected')
+          if (!s.connected) return
+          setStatus('connected')
+          setJustConnected(true)
         })
         .catch(() => {}) // a missed check is retried on the next tick
     }, POLL_MS)
@@ -87,9 +91,24 @@ function TelegramConnect() {
     }
   }
 
+  const banner = variant === 'banner'
+  // The banner only shows to users who aren't connected (plus a one-time
+  // confirmation), and stays quiet while loading or if the check fails.
+  if (banner && (status === 'loading' || status === 'error' || (status === 'connected' && !justConnected))) {
+    return null
+  }
+
   return (
-    <div className="card telegram-connect">
-      <h2>Telegram alerts</h2>
+    <div className={`card telegram-connect${banner ? ' telegram-connect--banner' : ''}`}>
+      <h2>
+        {banner ? (
+          <>
+            <span aria-hidden="true">🔔</span> Get job alerts on your phone
+          </>
+        ) : (
+          'Telegram alerts'
+        )}
+      </h2>
 
       {status === 'loading' && <p role="status">Checking your Telegram connection…</p>}
 
@@ -115,7 +134,11 @@ function TelegramConnect() {
 
       {status === 'disconnected' && (
         <>
-          <p>Get a message on your phone the moment a matching job is posted.</p>
+          <p>
+            {banner
+              ? 'Connect Telegram so new matching jobs reach you. Until then, no alerts are sent.'
+              : 'Get a message on your phone the moment a matching job is posted.'}
+          </p>
           {message && (
             <p className="alert alert--error" role="alert">
               {message}
@@ -168,11 +191,13 @@ function TelegramConnect() {
               {message}
             </p>
           )}
-          <div>
-            <button type="button" className="btn btn--danger" onClick={disconnect} disabled={busy}>
-              {busy ? 'Disconnecting…' : 'Disconnect'}
-            </button>
-          </div>
+          {!banner && (
+            <div>
+              <button type="button" className="btn btn--danger" onClick={disconnect} disabled={busy}>
+                {busy ? 'Disconnecting…' : 'Disconnect'}
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>
