@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // OSMPlace is a named office from OpenStreetMap.
@@ -121,7 +123,85 @@ func (p *Places) Offices(ctx context.Context, lat, lng, radiusKm float64) ([]OSM
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].DistanceKm < out[j].DistanceKm })
-	return out, nil
+	return tidy(out), nil
+}
+
+// dupRadiusKm is how close two offices with the same cleaned name must be to
+// count as one. Branches further apart stay separate.
+const dupRadiusKm = 1.0
+
+// tidy drops unwanted kinds, cleans names and merges near-duplicates. places
+// must be closest first, so the closest of a set of duplicates is kept.
+func tidy(places []OSMPlace) []OSMPlace {
+	kept := make(map[string][]OSMPlace)
+	out := places[:0]
+	for _, pl := range places {
+		if !wanted(pl) {
+			continue
+		}
+		pl.Name = cleanName(pl.Name)
+		key := nameKey(pl.Name)
+		if nearAny(pl, kept[key]) {
+			continue
+		}
+		kept[key] = append(kept[key], pl)
+		out = append(out, pl)
+	}
+	return out
+}
+
+// wanted drops offices unlikely to be employers worth tracking: financial
+// ones always (also covers rows imported before it left OfficeTypes), and
+// consulting ones without a website, which are mostly CA and tax firms.
+func wanted(pl OSMPlace) bool {
+	switch pl.Kind {
+	case "financial":
+		return false
+	case "consulting":
+		return strings.TrimSpace(pl.Website) != ""
+	}
+	return true
+}
+
+// legalSuffixRe matches one trailing company-form ending, such as "Pvt.",
+// "Ltd", "Private", "Limited", "(P)", "LLP" or "Inc", with the separator
+// before it. "India" is kept: stripping it would turn "Bank of India" into
+// "Bank of".
+var legalSuffixRe = regexp.MustCompile(`(?i)[\s,.-]+(pvt|private|\(p\)|ltd|limited|llp|inc)\.?$`)
+
+// cleanName strips legal endings ("Acme Software Pvt. Ltd." becomes "Acme
+// Software") and extra spaces. A name that would end up empty is kept as is.
+func cleanName(name string) string {
+	s := strings.Join(strings.Fields(name), " ")
+	for {
+		next := legalSuffixRe.ReplaceAllString(s, "")
+		if next == s {
+			break
+		}
+		s = next
+	}
+	s = strings.TrimRight(s, " ,.-")
+	if s == "" {
+		return strings.TrimSpace(name)
+	}
+	return s
+}
+
+// nameKey compares names ignoring case and punctuation, so "Acme-Software"
+// and "acme software" match.
+func nameKey(name string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ")
+}
+
+func nearAny(pl OSMPlace, others []OSMPlace) bool {
+	for _, o := range others {
+		if DistanceKm(pl.Lat, pl.Lng, o.Lat, o.Lng) <= dupRadiusKm {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Places) cached(key string) ([]OSMPlace, bool) {

@@ -12,8 +12,10 @@ import (
 )
 
 // OfficeTypes are the OpenStreetMap office=* values that are likely to be
-// employers worth showing on Jobs around me.
-var OfficeTypes = []string{"company", "it", "software", "telecommunication", "engineering", "consulting", "research", "financial"}
+// employers worth showing on Jobs around me. "financial" (banks, insurance
+// agents) is left out; "consulting" is kept but only shown with a website
+// (see wanted in places.go).
+var OfficeTypes = []string{"company", "it", "software", "telecommunication", "engineering", "consulting", "research"}
 
 // IsOffice reports whether an OSM element's tags describe a named office of
 // one of the OfficeTypes.

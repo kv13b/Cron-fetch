@@ -3,6 +3,7 @@ package geo
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -77,6 +78,49 @@ func TestDedupe(t *testing.T) {
 	})
 	if len(got) != 2 || got[0].Name != "SAP" || got[1].Name != "Intel" {
 		t.Errorf("dedupe() = %+v, want SAP and Intel", got)
+	}
+}
+
+func TestCleanName(t *testing.T) {
+	tests := map[string]string{
+		"Acme Software Pvt Ltd":            "Acme Software",
+		"XYZ Technologies Private Limited": "XYZ Technologies",
+		"ABC Solutions India Pvt. Ltd.":    "ABC Solutions India",
+		"  Foo   Labs (P) Ltd ":            "Foo Labs",
+		"Infosys Limited":                  "Infosys",
+		"Thoughtworks, Inc.":               "Thoughtworks",
+		"Zeta LLP":                         "Zeta",
+		"Bank of India":                    "Bank of India",
+		"Limited":                          "Limited", // nothing left after cleaning: keep as is
+		"Google":                           "Google",
+	}
+	for in, want := range tests {
+		if got := cleanName(in); got != want {
+			t.Errorf("cleanName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTidy(t *testing.T) {
+	// Closest first, as Offices passes them.
+	got := tidy([]OSMPlace{
+		{ID: "1", Name: "Acme Software Pvt Ltd", Kind: "software", Lat: 12.9700, Lng: 77.6000},
+		{ID: "2", Name: "acme-software", Kind: "company", Lat: 12.9740, Lng: 77.6000}, // ~0.4 km away: duplicate
+		{ID: "3", Name: "Acme Software", Kind: "it", Lat: 13.0200, Lng: 77.6000},      // ~5.5 km away: another branch
+		{ID: "4", Name: "City Bank", Kind: "financial", Lat: 12.9710, Lng: 77.6010},
+		{ID: "5", Name: "Rao & Co", Kind: "consulting", Lat: 12.9720, Lng: 77.6020},
+		{ID: "6", Name: "Big Consulting", Kind: "consulting", Website: "https://big.example", Lat: 12.9730, Lng: 77.6030},
+	})
+
+	var ids []string
+	for _, pl := range got {
+		ids = append(ids, pl.ID)
+	}
+	if want := []string{"1", "3", "6"}; strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatalf("tidy() kept %v, want %v", ids, want)
+	}
+	if got[0].Name != "Acme Software" {
+		t.Errorf("name not cleaned: %q", got[0].Name)
 	}
 }
 
