@@ -53,6 +53,8 @@ export default function AddJobs() {
   const [roles, setRoles] = useState('');
   const [locations, setLocations] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  // Set when the server saved the company but can't read its career page.
+  const [readWarning, setReadWarning] = useState<string | null>(null);
   // Career page lookup for Track: null until it answers.
   const [findingCareerPage, setFindingCareerPage] = useState(false);
   const [careerSuggestion, setCareerSuggestion] = useState<CareerPageSuggestion | null>(null);
@@ -130,14 +132,18 @@ export default function AddJobs() {
       locations: locations ? locations.split(',').map((l) => l.trim()).filter(Boolean) : [],
     };
 
+    setReadWarning(null);
     try {
+      let warning: string | undefined;
       if (isEditing) {
         // Call PATCH /companies/{id} via updateCompany thunk
-        await dispatch(updateCompany({ id: existingCompany.id, payload })).unwrap();
+        const updated = (await dispatch(updateCompany({ id: existingCompany.id, payload })).unwrap()) as { warning?: string };
+        warning = updated.warning;
         setToast('Company updated successfully');
       } else {
         // Call POST /companies via addCompany thunk
-        const created = (await dispatch(addCompany(payload)).unwrap()) as { id: string };
+        const created = (await dispatch(addCompany(payload)).unwrap()) as { id: string; warning?: string };
+        warning = created.warning;
         // Carry over the office location from the map so it shows as a
         // tracked pin straight away. The company is saved either way.
         if (prefill) {
@@ -162,10 +168,11 @@ export default function AddJobs() {
         setLocations('');
       }
 
-      // Redirect back to dashboard after a brief delay
+      // Redirect back after a brief delay, longer when there's a warning to read.
+      setReadWarning(warning ?? null);
       setTimeout(() => {
         navigate(prefill ? '/nearby' : '/dashboard');
-      }, 1000);
+      }, warning ? 8000 : 1000);
     } catch (err) {
       console.error('Failed to save company:', err);
     }
@@ -191,6 +198,12 @@ export default function AddJobs() {
           <div className="toast" style={{ marginBottom: '16px', padding: '10px', background: '#dcfce7', color: '#166534', borderRadius: '4px' }}>
             {toast}
           </div>
+        )}
+
+        {readWarning && (
+          <p className="alert alert--error" role="alert" style={{ marginBottom: '16px' }}>
+            {readWarning}
+          </p>
         )}
 
         {error && (
