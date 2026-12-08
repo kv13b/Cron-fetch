@@ -87,9 +87,19 @@ func DetectPlatform(careerURL string) (platform, board string) {
 // FetchJobs picks a fetcher for the company and returns its listings.
 // platform and board are what was saved for the company (see Detect); when
 // no platform is saved, it is detected now. If nothing is recognised, the
-// page is tried as TalentBrew, which returns ErrUnsupportedPlatform if it
-// isn't one either.
+// page is tried as TalentBrew, then for embedded JobPosting data (see
+// jsonLDJobs); only if both find nothing is ErrUnsupportedPlatform returned.
 func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
+	jobs, err := fetchPlatformJobs(ctx, careerURL, platform, board, maxPages)
+	if errors.Is(err, ErrUnsupportedPlatform) {
+		if found := jsonLDJobs(ctx, careerURL); len(found) > 0 {
+			return found, nil
+		}
+	}
+	return jobs, err
+}
+
+func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
 	if platform == "" {
 		detected := Detect(ctx, careerURL)
 		platform = detected.Platform

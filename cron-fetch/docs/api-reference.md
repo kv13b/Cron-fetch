@@ -269,6 +269,13 @@ TalentBrew and Workday never need `board`. `beesite`'s `board` must be an
 
 **Success — `201`** — the created `Company` object.
 
+If the career page can't be read (no supported platform, and no schema.org
+`JobPosting` data on the page), the company is still saved and the response
+adds a `warning` the app shows, e.g. `"Saved, but this career site uses
+teamtailor, which we can't read yet, so you won't get alerts for it."`
+`PATCH` returns the same field when `career_url` changes. A site that is
+just slow or unreachable gives no warning.
+
 **Errors**
 | Status | Body | When |
 |---|---|---|
@@ -378,7 +385,7 @@ frontend to show a loading state, not expect an instant response.
 | 401 | `{"error":"missing or invalid authorization token"}` | |
 | 404 | `{"error":"company not found"}` | |
 | 422 | `{"error":"this career site uses <platform>, which isn't supported yet — supported: ..."}` | site recognized but not fetchable (e.g. Taleo, iCIMS) |
-| 422 | `{"error":"couldn't recognise this career site's platform — supported: ..."}` | nothing recognized at all |
+| 422 | `{"error":"couldn't recognise this career site's platform — supported: ..."}` | nothing recognized, and no `JobPosting` data on the page |
 | 422 | `{"error":"no workday career site found at the saved career_url"}` | |
 | 422 | `{"error":"this site's job board name couldn't be worked out — save the company with its platform and board name"}` | |
 | 422 | `{"error":"no job board found with the saved board name"}` | wrong `board` value |

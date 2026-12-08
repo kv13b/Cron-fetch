@@ -102,6 +102,34 @@ func validateCompany(ctx context.Context, f *companyFields) string {
 	return ""
 }
 
+// companyResponse is a saved company plus, when its career page can't be
+// read, a warning the app shows straight away.
+type companyResponse struct {
+	models.Company
+	Warning string `json:"warning,omitempty"`
+}
+
+// readWarning tells the user up front when a career page can't be read, so
+// they don't wait for alerts that never come. Only pages we failed to
+// recognise warn; a slow or unreachable site doesn't, since it may work later.
+func readWarning(ctx context.Context, f companyFields) string {
+	if f.Platform != "" { // detected while validating, so it's readable
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, detectTimeout)
+	defer cancel()
+	_, err := fetcher.FetchJobs(ctx, f.CareerURL, "", "", 1)
+
+	var unsupported *fetcher.UnsupportedPlatformError
+	switch {
+	case errors.As(err, &unsupported):
+		return "Saved, but this career site uses " + unsupported.Platform + ", which we can't read yet, so you won't get alerts for it."
+	case errors.Is(err, fetcher.ErrUnsupportedPlatform), errors.Is(err, fetcher.ErrMissingBoard):
+		return "Saved, but we couldn't find jobs on this page, so you won't get alerts for it. Try the link to the page that lists the jobs (for example on Greenhouse, Lever or Workday)."
+	}
+	return ""
+}
+
 type createCompanyRequest struct {
 	Name               string   `json:"name"`
 	CareerURL          string   `json:"career_url"`
@@ -161,7 +189,7 @@ func CreateCompany(pool *pgxpool.Pool) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(company)
+		json.NewEncoder(w).Encode(companyResponse{Company: company, Warning: readWarning(r.Context(), f)})
 	}
 }
 
@@ -323,8 +351,13 @@ func UpdateCompany(pool *pgxpool.Pool) http.HandlerFunc {
 
 		slog.Info("company: updated", "company_id", updated.ID, "user_id", claims.UserID)
 
+		// Only a new link is checked, so editing filters stays quick.
+		resp := companyResponse{Company: updated}
+		if f.CareerURL != existing.CareerURL {
+			resp.Warning = readWarning(r.Context(), f)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(updated)
+		json.NewEncoder(w).Encode(resp)
 	}
 }
 
