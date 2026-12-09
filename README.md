@@ -13,7 +13,7 @@ CronFetch is a full-stack automated career page tracker that scans company board
 
 **Profile Preferences:** Save the locations, roles, areas of interest and experience range you're looking for on your account (`GET`/`PUT /me/preferences`).
 
-**Multi-Platform Support:** Native scrapers and auto-detectors for popular applicant tracking systems including Greenhouse, Workday, Lever, Ashby, SmartRecruiters, TalentBrew, Workable, Recruitee, and BeeSite.
+**Multi-Platform Support:** Native scrapers and auto-detectors for popular applicant tracking systems including Greenhouse, Workday, Lever, Ashby, SmartRecruiters, TalentBrew, Workable, Recruitee, BeeSite, and Spire2Grow.
 
 **Granular Filtering:** Set custom filters per company for role titles, geographic locations, and minimum/maximum years of experience. The experience filter currently applies to Greenhouse, Lever, Ashby, Workable and Recruitee.
 

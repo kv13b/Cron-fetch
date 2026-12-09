@@ -8,7 +8,7 @@ const feedItems = [
 ]
 
 const stats = [
-  { value: '9', label: 'Career platforms' },
+  { value: '10', label: 'Career platforms' },
   { value: '< 1h', label: 'From posting to alert' },
   { value: '0', label: 'Pages to refresh by hand' },
   { value: '24/7', label: 'Background checks' },
@@ -72,6 +72,7 @@ const platforms = [
   'Recruitee',
   'TalentBrew',
   'BeeSite',
+  'Spire2Grow',
 ]
 
 function LandingPage() {
