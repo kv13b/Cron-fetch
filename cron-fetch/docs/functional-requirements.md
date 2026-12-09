@@ -135,7 +135,8 @@ the same fetch pipeline:
 
 ### Supported platforms
 TalentBrew, Greenhouse, Workday, Lever, Ashby, SmartRecruiters, Workable,
-Recruitee, BeeSite.
+Recruitee, BeeSite, Spire2Grow (Myntra; other spire2grow sites need the
+workspace ID saved as `board`).
 
 A handful of other platforms (Taleo, iCIMS, SuccessFactors, Oracle
 Recruiting, Teamtailor, Personio, Jobvite) are *recognised* by their markers

@@ -17,6 +17,7 @@ const (
 	PlatformWorkable        = "workable"
 	PlatformRecruitee       = "recruitee"
 	PlatformBeeSite         = "beesite"
+	PlatformSpire2Grow      = "spire2grow"
 )
 
 var (
@@ -32,7 +33,7 @@ var (
 func IsKnownPlatform(p string) bool {
 	switch p {
 	case PlatformTalentBrew, PlatformGreenhouse, PlatformWorkday, PlatformLever,
-		PlatformAshby, PlatformSmartRecruiters, PlatformWorkable, PlatformRecruitee, PlatformBeeSite:
+		PlatformAshby, PlatformSmartRecruiters, PlatformWorkable, PlatformRecruitee, PlatformBeeSite, PlatformSpire2Grow:
 		return true
 	}
 	return false
@@ -54,6 +55,9 @@ func DetectPlatform(careerURL string) (platform, board string) {
 	}
 
 	host := strings.ToLower(u.Hostname())
+	if ws, ok := spire2growWorkspaces[host]; ok {
+		return PlatformSpire2Grow, ws
+	}
 	firstSegment := func() string {
 		return strings.Split(strings.Trim(u.Path, "/"), "/")[0]
 	}
@@ -123,6 +127,8 @@ func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, m
 		return FetchRecruiteeJobs(ctx, board)
 	case PlatformBeeSite:
 		return FetchBeeSiteJobs(ctx, board, maxPages)
+	case PlatformSpire2Grow:
+		return FetchSpire2GrowJobs(ctx, board, careerURL, maxPages)
 	case PlatformWorkday:
 		workdayURL := careerURL
 		if board != "" {

@@ -261,11 +261,12 @@ Auth: required. Adds a career page to track.
 ```
 `platform`/`board`: omit both to auto-detect from `career_url`. Supported
 platform values: `talentbrew`, `greenhouse`, `workday`, `lever`, `ashby`,
-`smartrecruiters`, `workable`, `recruitee`, `beesite`. Most platforms need
+`smartrecruiters`, `workable`, `recruitee`, `beesite`, `spire2grow`. Most platforms need
 `board` (the company's slug on that platform) unless `career_url` itself is
 a direct link on that platform (e.g. `boards.greenhouse.io/<board>`).
 TalentBrew and Workday never need `board`. `beesite`'s `board` must be an
-`https://` API URL, not a slug.
+`https://` API URL, not a slug. `spire2grow`'s `board` is the workspace ID
+(e.g. `MYNTRA-93as3`); Myntra's career links fill it in automatically.
 
 **Success — `201`** — the created `Company` object.
 
@@ -282,7 +283,7 @@ just slow or unreachable gives no warning.
 | 400 | `{"error":"invalid request body"}` | malformed JSON |
 | 400 | `{"error":"name and career_url are required"}` | |
 | 400 | `{"error":"career_url must start with http:// or https://"}` | |
-| 400 | `{"error":"platform must be one of: talentbrew, greenhouse, workday, lever, ashby, smartrecruiters, workable, recruitee, beesite"}` | unknown value sent |
+| 400 | `{"error":"platform must be one of: talentbrew, greenhouse, workday, lever, ashby, smartrecruiters, workable, recruitee, beesite, spire2grow"}` | unknown value sent |
 | 400 | `{"error":"career_url must be a *.myworkdayjobs.com link for workday"}` | |
 | 400 | `{"error":"platform is required when board is set"}` | |
 | 400 | `{"error":"board must be the BeeSite API address, e.g. https://jobs.api.example.com"}` | |

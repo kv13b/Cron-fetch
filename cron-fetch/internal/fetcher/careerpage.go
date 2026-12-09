@@ -366,6 +366,8 @@ func platformTitle(p string) string {
 		return "TalentBrew"
 	case PlatformBeeSite:
 		return "BeeSite"
+	case PlatformSpire2Grow:
+		return "Spire2Grow"
 	}
 	if p == "" {
 		return p

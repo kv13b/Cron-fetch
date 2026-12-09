@@ -18,7 +18,7 @@ import (
 // will read from a career site.
 const maxPagesPerFetch = 100
 
-const supportedPlatforms = "TalentBrew, Greenhouse, Workday, Lever, Ashby, SmartRecruiters, Workable, Recruitee, BeeSite"
+const supportedPlatforms = "TalentBrew, Greenhouse, Workday, Lever, Ashby, SmartRecruiters, Workable, Recruitee, BeeSite, Spire2Grow"
 
 // postgresInvalidTextRepresentation is returned when a value can't be
 // parsed as the column's type, e.g. a malformed UUID in a URL.

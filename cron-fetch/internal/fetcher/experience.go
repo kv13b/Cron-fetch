@@ -80,7 +80,7 @@ func parseExperience(text string) parsedExperience {
 // apply to them yet.
 func SupportsExperienceFilter(platform string) bool {
 	switch platform {
-	case PlatformGreenhouse, PlatformLever, PlatformAshby, PlatformWorkable, PlatformRecruitee:
+	case PlatformGreenhouse, PlatformLever, PlatformAshby, PlatformWorkable, PlatformRecruitee, PlatformSpire2Grow:
 		return true
 	}
 	return false

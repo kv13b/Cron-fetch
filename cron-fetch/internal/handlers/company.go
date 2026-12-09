@@ -53,7 +53,7 @@ func validateCompany(ctx context.Context, f *companyFields) string {
 	}
 
 	if f.Platform != "" && !fetcher.IsKnownPlatform(f.Platform) {
-		return "platform must be one of: talentbrew, greenhouse, workday, lever, ashby, smartrecruiters, workable, recruitee, beesite"
+		return "platform must be one of: talentbrew, greenhouse, workday, lever, ashby, smartrecruiters, workable, recruitee, beesite, spire2grow"
 	}
 	if f.Platform == fetcher.PlatformWorkday {
 		if detected, _ := fetcher.DetectPlatform(f.CareerURL); detected != fetcher.PlatformWorkday {
