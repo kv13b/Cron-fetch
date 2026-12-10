@@ -143,6 +143,13 @@ Recruiting, Teamtailor, Personio, Jobvite) are *recognised* by their markers
 but not yet fetchable — the API reports which one by name instead of a
 generic failure.
 
+### Platforms stored in the database (in progress)
+Job systems are moving from one Go reader each to "recipes" stored in the
+`job_platforms` table, and career sites we can't read will be recorded there
+automatically. The table exists and unreadable sites are recorded in it;
+reading jobs from recipes isn't built yet. See
+[platform-recipes.md](platform-recipes.md).
+
 ## Background job sync and notifications
 
 A background loop (started with the API server) runs on a timer

@@ -78,6 +78,7 @@ docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations
 docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/008_create_osm_places_table.sql
 docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/009_add_preferences_to_users.sql
 docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/010_add_telegram_to_users.sql
+docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/011_create_job_platforms_table.sql
 ```
 
 When adding a schema change, create a new numbered file rather than editing

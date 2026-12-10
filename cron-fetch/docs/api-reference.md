@@ -273,7 +273,9 @@ TalentBrew and Workday never need `board`. `beesite`'s `board` must be an
 If the career page can't be read (no supported platform, and no schema.org
 `JobPosting` data on the page), the company is still saved and the response
 adds a `warning` the app shows, e.g. `"Saved, but this career site uses
-teamtailor, which we can't read yet, so you won't get alerts for it."`
+teamtailor, which we can't read yet, so you won't get alerts for it. We've
+noted this site so support for it can be added."`. The site is recorded in
+the `job_platforms` table (see `platform-recipes.md`).
 `PATCH` returns the same field when `career_url` changes. A site that is
 just slow or unreachable gives no warning.
 
