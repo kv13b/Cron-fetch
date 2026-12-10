@@ -109,25 +109,70 @@ type companyResponse struct {
 	Warning string `json:"warning,omitempty"`
 }
 
+// checkReadable returns readWarning's warning, and records a site on an
+// unknown job system in job_platforms so support for it can be added. A
+// failure to record is logged, not shown: the company is saved either way.
+func checkReadable(ctx context.Context, pool *pgxpool.Pool, f companyFields) string {
+	warning, site := readWarning(ctx, f)
+	if site != "" {
+		if err := recordUnknownSite(ctx, pool, site, f.CareerURL); err != nil {
+			slog.Error("company: recording unknown site", "error", err, "site", site)
+		} else {
+			slog.Info("company: recorded unknown site", "site", site, "career_url", f.CareerURL)
+		}
+	}
+	return warning
+}
+
 // readWarning tells the user up front when a career page can't be read, so
 // they don't wait for alerts that never come. Only pages we failed to
 // recognise warn; a slow or unreachable site doesn't, since it may work later.
-func readWarning(ctx context.Context, f companyFields) string {
+// site names the unknown job system to record: the vendor if one was
+// recognised (e.g. "oracle"), otherwise the career site's host. It's "" when
+// there's nothing to record, including a known system missing its board name.
+func readWarning(ctx context.Context, f companyFields) (warning, site string) {
 	if f.Platform != "" { // detected while validating, so it's readable
-		return ""
+		return "", ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, detectTimeout)
 	defer cancel()
 	_, err := fetcher.FetchJobs(ctx, f.CareerURL, "", "", 1)
 
+	const noted = " We've noted this site so support for it can be added."
 	var unsupported *fetcher.UnsupportedPlatformError
 	switch {
 	case errors.As(err, &unsupported):
-		return "Saved, but this career site uses " + unsupported.Platform + ", which we can't read yet, so you won't get alerts for it."
-	case errors.Is(err, fetcher.ErrUnsupportedPlatform), errors.Is(err, fetcher.ErrMissingBoard):
-		return "Saved, but we couldn't find jobs on this page, so you won't get alerts for it. Try the link to the page that lists the jobs (for example on Greenhouse, Lever or Workday)."
+		return "Saved, but this career site uses " + unsupported.Platform + ", which we can't read yet, so you won't get alerts for it." + noted, unsupported.Platform
+	case errors.Is(err, fetcher.ErrUnsupportedPlatform):
+		return "Saved, but we couldn't find jobs on this page, so you won't get alerts for it." + noted + " Meanwhile, try the link to the page that lists the jobs (for example on Greenhouse, Lever or Workday).", siteHost(f.CareerURL)
+	case errors.Is(err, fetcher.ErrMissingBoard):
+		return "Saved, but we couldn't find jobs on this page, so you won't get alerts for it. Try the link to the page that lists the jobs (for example on Greenhouse, Lever or Workday).", ""
 	}
-	return ""
+	return "", ""
+}
+
+// siteHost is the host that names an unrecognised site: lower case, without
+// "www.", so www.acme.com and acme.com count as one.
+func siteHost(careerURL string) string {
+	u, err := url.Parse(careerURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
+
+// recordUnknownSite adds a waiting row to job_platforms for a site we can't
+// read, or counts one more request for it if the row exists. The first
+// example URL is kept.
+func recordUnknownSite(ctx context.Context, pool *pgxpool.Pool, site, careerURL string) error {
+	const query = `
+		INSERT INTO job_platforms (name, example_url, request_count)
+		VALUES ($1, $2, 1)
+		ON CONFLICT (name) DO UPDATE
+			SET request_count = job_platforms.request_count + 1, updated_at = now()
+	`
+	_, err := pool.Exec(ctx, query, site, careerURL)
+	return err
 }
 
 type createCompanyRequest struct {
@@ -189,7 +234,7 @@ func CreateCompany(pool *pgxpool.Pool) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(companyResponse{Company: company, Warning: readWarning(r.Context(), f)})
+		json.NewEncoder(w).Encode(companyResponse{Company: company, Warning: checkReadable(r.Context(), pool, f)})
 	}
 }
 
@@ -354,7 +399,7 @@ func UpdateCompany(pool *pgxpool.Pool) http.HandlerFunc {
 		// Only a new link is checked, so editing filters stays quick.
 		resp := companyResponse{Company: updated}
 		if f.CareerURL != existing.CareerURL {
-			resp.Warning = readWarning(r.Context(), f)
+			resp.Warning = checkReadable(r.Context(), pool, f)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp)

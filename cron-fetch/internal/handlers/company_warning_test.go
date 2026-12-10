@@ -24,26 +24,44 @@ func TestReadWarning(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	host := siteHost(srv.URL) // 127.0.0.1
 	tests := []struct {
-		name, platform, path, want string // want: "" or a word the warning must contain
+		name, platform, path string
+		want                 string // "" or a word the warning must contain
+		site                 string // the unknown system to record, if any
 	}{
-		{"known vendor we can't read", "", "/teamtailor", "teamtailor"},
-		{"nothing recognised", "", "/plain", "couldn't find jobs"},
-		{"jobs found via JSON-LD", "", "/jsonld", ""},
-		{"platform already detected", "greenhouse", "/plain", ""},
+		{"known vendor we can't read", "", "/teamtailor", "teamtailor", "teamtailor"},
+		{"nothing recognised", "", "/plain", "couldn't find jobs", host},
+		{"jobs found via JSON-LD", "", "/jsonld", "", ""},
+		{"platform already detected", "greenhouse", "/plain", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := readWarning(context.Background(), companyFields{CareerURL: srv.URL + tt.path, Platform: tt.platform})
+			got, site := readWarning(context.Background(), companyFields{CareerURL: srv.URL + tt.path, Platform: tt.platform})
 			if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 				t.Errorf("readWarning() = %q, want one containing %q", got, tt.want)
+			}
+			if site != tt.site {
+				t.Errorf("site = %q, want %q", site, tt.site)
 			}
 		})
 	}
 
-	// A site that's down may work later, so it isn't flagged.
+	// A site that's down may work later, so it isn't flagged or recorded.
 	srv.Close()
-	if got := readWarning(context.Background(), companyFields{CareerURL: srv.URL + "/plain"}); got != "" {
-		t.Errorf("unreachable site warned: %q", got)
+	if got, site := readWarning(context.Background(), companyFields{CareerURL: srv.URL + "/plain"}); got != "" || site != "" {
+		t.Errorf("unreachable site warned: %q, recorded %q", got, site)
+	}
+}
+
+func TestSiteHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://WWW.Acme.com/careers?x=1": "acme.com",
+		"https://jobs.acme.co.uk/":         "jobs.acme.co.uk",
+		"not a url %%":                     "",
+	} {
+		if got := siteHost(in); got != want {
+			t.Errorf("siteHost(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
