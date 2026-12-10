@@ -60,27 +60,29 @@ func SyncCompany(ctx context.Context, pool *pgxpool.Pool, botToken, chatID strin
 	if err != nil {
 		return 0, fmt.Errorf("fetching jobs: %w", err)
 	}
-	matched := fetcher.FilterJobs(jobs, c.Roles, c.Locations, c.MinExperienceYears, c.MaxExperienceYears)
 
 	// A company with no rows yet is being synced for the first time: record
-	// its current matches as a baseline instead of notifying about all of
-	// them at once, since they aren't newly posted, just newly tracked.
+	// its current jobs as a baseline instead of notifying about all of them
+	// at once, since they aren't newly posted, just newly tracked. Every job
+	// is recorded, not just matches, so a company whose filters match nothing
+	// today still has a baseline and its first real match is alerted.
 	seenBefore, err := hasSeenJobs(ctx, pool, c.ID)
 	if err != nil {
 		return 0, fmt.Errorf("checking sync history: %w", err)
 	}
 
-	newJobs, err := recordNewJobs(ctx, pool, c.ID, matched)
+	recorded, err := recordNewJobs(ctx, pool, c.ID, jobs)
 	if err != nil {
 		return 0, fmt.Errorf("recording jobs: %w", err)
 	}
 
 	if !seenBefore {
-		slog.Info("jobsync: baseline recorded", "company_id", c.ID, "name", c.Name, "matched", len(matched))
+		slog.Info("jobsync: baseline recorded", "company_id", c.ID, "name", c.Name, "jobs", len(jobs))
 		return 0, nil
 	}
 
-	slog.Info("jobsync: synced", "company_id", c.ID, "name", c.Name, "matched", len(matched), "new", len(newJobs))
+	newJobs := fetcher.FilterJobs(recorded, c.Roles, c.Locations, c.MinExperienceYears, c.MaxExperienceYears)
+	slog.Info("jobsync: synced", "company_id", c.ID, "name", c.Name, "jobs", len(jobs), "new", len(recorded), "new_matching", len(newJobs))
 	for _, j := range newJobs {
 		text := fmt.Sprintf("New job at %s: %s (%s)\n%s", c.Name, j.Title, j.Location, j.URL)
 		if err := telegram.SendMessage(ctx, botToken, chatID, text); err != nil {

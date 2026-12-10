@@ -3,6 +3,7 @@ package jobsync
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kv13b/Crontfetch/internal/fetcher"
@@ -97,11 +98,19 @@ func recordNewJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, jo
 		RETURNING (xmax = 0)
 	`
 
+	// One round trip for the whole list: a big career site has thousands of
+	// jobs, and the database may be far from the server.
+	batch := &pgx.Batch{}
+	for _, j := range jobs {
+		batch.Queue(query, companyID, j.ID, j.Title, j.Location, j.URL)
+	}
+	results := pool.SendBatch(ctx, batch)
+	defer results.Close()
+
 	var newJobs []fetcher.Job
 	for _, j := range jobs {
 		var inserted bool
-		err := pool.QueryRow(ctx, query, companyID, j.ID, j.Title, j.Location, j.URL).Scan(&inserted)
-		if err != nil {
+		if err := results.QueryRow().Scan(&inserted); err != nil {
 			return nil, err
 		}
 		if inserted {
