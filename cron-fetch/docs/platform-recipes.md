@@ -1,9 +1,9 @@
 # Platform recipes: career platforms stored in the database
 
-**Status:** in progress. Steps 1 and 2 are done: the `job_platforms` table
-exists, and sites we can't read are recorded in it. Job fetching still goes
-through the Go readers in `internal/fetcher` until the shared reader in
-step 3 exists.
+**Status:** in progress. Steps 1–3 are done: the `job_platforms` table
+exists, sites we can't read are recorded in it, and the shared reader reads
+Greenhouse and Lever from their recipes. The other systems still use their Go
+readers.
 
 ## Why
 
@@ -41,7 +41,7 @@ system:
 | `first_page` | number of the first page (some systems start at 0) | `1` |
 | `jobs_path` | dot path to the list of jobs; empty if the response is the list | |
 | `total_path` | dot path to the total job count, to know when to stop | |
-| `fields` | where each job field is, inside one job (JSON object) | `{"id":"id","title":"text","location":"categories.location","url":"hostedUrl","description":"descriptionPlain"}` |
+| `fields` | where each job field is, inside one job (JSON object; see below) | `{"id":"id","title":"text","location":["categories.allLocations","categories.location"],"url":"hostedUrl","description":"descriptionPlain"}` |
 | `job_url_template` | builds the job link when the response has none | |
 | `example_url` | a career URL that needs this system (waiting rows) | |
 | `request_count` | how many times users added a site on it | |
@@ -49,6 +49,30 @@ system:
 
 The database refuses a `working` row without a `url_template` and a `title`
 field.
+
+### Paths
+
+Paths in `jobs_path`, `total_path` and `fields` are dot paths into the JSON,
+such as `categories.location`.
+
+- **Lists are walked through:** `offices.name` reads `name` from every item
+  of `offices`, and a list at the end gives all its items.
+- **Filters:** `metadata[name~location].value` reads `value` from the items of
+  `metadata` whose `name` contains "location" (case-insensitive).
+- **Several paths:** a field may be a list of paths. For `location` all their
+  values are joined (duplicates dropped); for other fields the first
+  non-empty one is used.
+- `fields` keys: `title` (required; jobs without one are skipped), `id`
+  (falls back to the job link), `url` (falls back to `job_url_template`, with
+  `{id}` and `{board}`), `location`, and `description` (used only to look for
+  a stated experience range).
+
+### Paging
+
+With `paging` set to `page` or `offset` and a `page_size`, pages are read
+until one comes back empty or short, `total_path` says all jobs are read, or
+the page cap is hit (the caller's, at most 200). `{page}` starts at
+`first_page`; `{offset}` starts at 0 and grows by `page_size`.
 
 ## How it will work
 
@@ -74,9 +98,21 @@ field.
    ```
 2. **Someone fills in the recipe once**, after looking at the site's network
    requests in the browser, and sets the status to `working`.
-3. **The shared reader** loads `working` rows and reads any of these systems.
-   Every company on that system then works for every user, including
-   companies added while it was waiting.
+3. **The shared reader** reads any system with a `working` row. Every
+   company on that system then works for every user, including companies
+   added while it was waiting.
+
+   - `internal/platforms` loads the `working` rows when the server starts
+     (before the first job sync) and again every 5 minutes, so a new or
+     changed row takes effect without a redeploy. A row that can't be decoded
+     is skipped with a warning; if loading fails altogether, the last good
+     set stays in use.
+   - `FetchJobs` in `internal/fetcher` uses a platform's recipe when there is
+     one, and its Go reader otherwise. The reader itself is `FetchRecipeJobs`
+     in `internal/fetcher/recipe.go`.
+   - A 404 from the API means the company's ID is wrong (`ErrBoardNotFound`);
+     a template with `{board}` and no ID gives `ErrMissingBoard`, as with the
+     Go readers.
 
 ## Who can add recipes
 
@@ -91,8 +127,12 @@ before everyone gets it.
 
 1. ~~Create the `job_platforms` table.~~ Done.
 2. ~~Record unknown sites automatically when a company can't be read.~~ Done.
-3. Build the shared reader (one Go file plus a small JSON path helper), and
-   move Lever and Greenhouse onto it, comparing results with the old readers.
+3. ~~Build the shared reader and move Lever and Greenhouse onto it.~~ Done.
+   `migrations/012_seed_greenhouse_lever_recipes.sql` adds their rows.
+   `recipe_test.go` checks the recipes give exactly what the old Go readers
+   give, and a live comparison matched 989 real jobs (Cloudflare, Valtech,
+   Palantir). Their Go readers stay as a fallback until step 5, and their
+   detection is still in Go.
 4. Add Oracle as the first system that's only a row, with no Go code.
 5. Move the other JSON readers onto it one at a time, deleting their old code.
    Seed rows go in migrations so they're versioned in git, and each system

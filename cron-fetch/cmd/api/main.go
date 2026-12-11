@@ -16,6 +16,7 @@ import (
 	"github.com/kv13b/Crontfetch/internal/handlers"
 	"github.com/kv13b/Crontfetch/internal/jobsync"
 	"github.com/kv13b/Crontfetch/internal/middleware"
+	"github.com/kv13b/Crontfetch/internal/platforms"
 	"github.com/kv13b/Crontfetch/internal/telegrambot"
 )
 
@@ -37,6 +38,9 @@ func main() {
 	}
 	defer pool.Close()
 	slog.Info("connected to database")
+
+	// Before the job sync starts, so its first run already uses the recipes.
+	platforms.Start(ctx, pool, 5*time.Minute)
 
 	if cfg.TelegramBotToken == "" {
 		slog.Warn("jobsync and telegram bot: disabled, TELEGRAM_BOT_TOKEN not set")

@@ -112,6 +112,11 @@ func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, m
 		}
 	}
 
+	// A recipe from the database wins over the Go reader for the same platform.
+	if r, ok := recipeFor(platform); ok {
+		return FetchRecipeJobs(ctx, r, board, maxPages)
+	}
+
 	switch platform {
 	case PlatformGreenhouse:
 		return FetchGreenhouseJobs(ctx, board)

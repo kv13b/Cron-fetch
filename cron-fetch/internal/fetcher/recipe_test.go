@@ -1,0 +1,185 @@
+package fetcher
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// seedRecipes mirrors migrations/012_seed_greenhouse_lever_recipes.sql, with
+// the API host replaced by base. Change both together.
+func seedRecipes(t *testing.T, base string) map[string]Recipe {
+	t.Helper()
+	fields := func(s string) map[string]Paths {
+		f, err := ParseRecipeFields([]byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	return map[string]Recipe{
+		PlatformGreenhouse: {
+			Name: PlatformGreenhouse, Method: "GET", JobsPath: "jobs",
+			URLTemplate: base + "/v1/boards/{board}/jobs?content=true",
+			Fields: fields(`{"id": "id", "title": "title", "url": "absolute_url", "description": "content",
+				"location": ["location.name", "metadata[name~location].value"]}`),
+		},
+		PlatformLever: {
+			Name: PlatformLever, Method: "GET",
+			URLTemplate: base + "/v0/postings/{board}?mode=json",
+			Fields: fields(`{"id": "id", "title": "text", "url": "hostedUrl", "description": "descriptionPlain",
+				"location": ["categories.allLocations", "categories.location"]}`),
+		},
+	}
+}
+
+const greenhouseFixture = `{"jobs": [
+	{"id": 4012345678901, "title": " Backend Engineer ", "absolute_url": "https://boards.greenhouse.io/acme/jobs/4012345678901",
+	 "content": "&lt;p&gt;You have 3-5 years of experience.&lt;/p&gt;",
+	 "location": {"name": "Hybrid"},
+	 "metadata": [
+		{"name": "Office Location", "value": ["Bengaluru", "Pune"]},
+		{"name": "Team", "value": "Platform"},
+		{"name": "Second location", "value": null}]},
+	{"id": 2, "title": "Designer", "absolute_url": "https://boards.greenhouse.io/acme/jobs/2",
+	 "content": "", "location": {"name": "Remote"}, "metadata": []}
+]}`
+
+const leverFixture = `[
+	{"id": "a1", "text": "Data Scientist", "hostedUrl": "https://jobs.lever.co/acme/a1",
+	 "descriptionPlain": "Needs 5+ years in ML.",
+	 "categories": {"location": "Bengaluru", "allLocations": ["Bengaluru", "Remote - India"]}},
+	{"id": "a2", "text": "Recruiter", "hostedUrl": "https://jobs.lever.co/acme/a2",
+	 "descriptionPlain": "", "categories": {"location": "Mumbai"}}
+]`
+
+// TestRecipesMatchGoReaders checks the Greenhouse and Lever recipes give
+// exactly what the Go readers they replace give, for the same responses.
+func TestRecipesMatchGoReaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/boards/acme/jobs":
+			fmt.Fprint(w, greenhouseFixture)
+		case "/v0/postings/acme":
+			fmt.Fprint(w, leverFixture)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	oldGH, oldLever := greenhouseAPIBase, leverAPIBase
+	greenhouseAPIBase, leverAPIBase = srv.URL+"/v1/boards", srv.URL+"/v0/postings"
+	defer func() { greenhouseAPIBase, leverAPIBase = oldGH, oldLever }()
+
+	goReaders := map[string]func() ([]Job, error){
+		PlatformGreenhouse: func() ([]Job, error) { return FetchGreenhouseJobs(context.Background(), "acme") },
+		PlatformLever:      func() ([]Job, error) { return FetchLeverJobs(context.Background(), "acme") },
+	}
+	for name, r := range seedRecipes(t, srv.URL) {
+		t.Run(name, func(t *testing.T) {
+			want, err := goReaders[name]()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := FetchRecipeJobs(context.Background(), r, "acme", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("recipe gave\n%+v\nGo reader gave\n%+v", got, want)
+			}
+			if len(got) != 2 || got[0].Experience == "" {
+				t.Errorf("fixture not read as expected: %+v", got)
+			}
+		})
+
+		// An unknown board is reported the same way as by the Go readers.
+		if _, err := FetchRecipeJobs(context.Background(), r, "nope", 0); err != ErrBoardNotFound {
+			t.Errorf("%s unknown board: err = %v, want ErrBoardNotFound", name, err)
+		}
+		if _, err := FetchRecipeJobs(context.Background(), r, "", 0); err != ErrMissingBoard {
+			t.Errorf("%s no board: err = %v, want ErrMissingBoard", name, err)
+		}
+	}
+}
+
+func TestFetchJobs_UsesRecipe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"items": [{"Title": "From recipe", "Id": 9}]}`)
+	}))
+	defer srv.Close()
+
+	SetRecipes([]Recipe{{Name: "oracle", URLTemplate: srv.URL + "/{board}", JobsPath: "items",
+		Fields: map[string]Paths{"title": {"Title"}, "id": {"Id"}}, JobURLTemplate: "https://x.test/{board}/job/{id}"}})
+	defer SetRecipes(nil)
+
+	jobs, err := FetchJobs(context.Background(), "https://x.test", "oracle", "site1", 1)
+	if err != nil || len(jobs) != 1 || jobs[0].Title != "From recipe" || jobs[0].URL != "https://x.test/site1/job/9" {
+		t.Fatalf("FetchJobs() = %+v, %v", jobs, err)
+	}
+}
+
+func TestFetchRecipeJobs_Paging(t *testing.T) {
+	var offsets []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		off := r.URL.Query().Get("offset")
+		offsets = append(offsets, off)
+		var body strings.Builder
+		var titles []string
+		switch off {
+		case "0":
+			titles = []string{"a", "b"}
+		case "2":
+			titles = []string{"c", "d"}
+		case "4":
+			titles = []string{"e"}
+		}
+		items := make([]map[string]string, 0, len(titles))
+		for _, ti := range titles {
+			items = append(items, map[string]string{"t": ti, "id": ti})
+		}
+		json.NewEncoder(&body).Encode(map[string]any{"total": 5, "data": items})
+		fmt.Fprint(w, body.String())
+	}))
+	defer srv.Close()
+
+	r := Recipe{Name: "paged", URLTemplate: srv.URL + "?offset={offset}&limit={size}", Paging: "offset", PageSize: 2,
+		JobsPath: "data", TotalPath: "total", Fields: map[string]Paths{"title": {"t"}, "id": {"id"}}}
+	jobs, err := FetchRecipeJobs(context.Background(), r, "", 0)
+	if err != nil || len(jobs) != 5 || strings.Join(offsets, ",") != "0,2,4" {
+		t.Fatalf("got %d jobs from offsets %v, err %v; want 5 from 0,2,4", len(jobs), offsets, err)
+	}
+
+	offsets = nil
+	if jobs, _ := FetchRecipeJobs(context.Background(), r, "", 2); len(jobs) != 4 || len(offsets) != 2 {
+		t.Errorf("maxPages 2: got %d jobs from offsets %v, want 4 from 2 pages", len(jobs), offsets)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	var data any
+	json.Unmarshal([]byte(`{"a": [{"b": {"c": "x"}}, {"b": {"c": ["y", "z"]}}],
+		"meta": [{"name": "Office Location", "value": "Pune"}, {"name": "Team", "value": "Ops"}]}`), &data)
+	tests := map[string][]string{
+		"a.b.c":                     {"x", "y", "z"},
+		"meta[name~location].value": {"Pune"},
+		"meta[name~LOCATION].value": {"Pune"},
+		"missing.path":              nil,
+		"a.b.c.deeper":              nil,
+	}
+	for path, want := range tests {
+		var got []string
+		for _, v := range lookup(data, path) {
+			got = append(got, jsonText(v))
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("lookup(%q) = %v, want %v", path, got, want)
+		}
+	}
+}

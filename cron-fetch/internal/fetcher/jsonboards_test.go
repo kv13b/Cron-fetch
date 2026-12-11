@@ -213,7 +213,7 @@ func TestJSONBoards_Live(t *testing.T) {
 		platform, board string
 		maxPages        int
 	}{
-		{PlatformLever, "spotify", 1},
+		{PlatformLever, "palantir", 1},
 		{PlatformAshby, "linear", 1},
 		{PlatformSmartRecruiters, "BoschGroup", 2},
 		{PlatformWorkable, "huggingface", 1},

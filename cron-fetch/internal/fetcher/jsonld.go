@@ -116,6 +116,8 @@ func jsonText(v any) string {
 		return strings.TrimSpace(t)
 	case float64:
 		return strconv.FormatFloat(t, 'f', -1, 64)
+	case json.Number:
+		return t.String()
 	case map[string]any:
 		return firstText(t["value"], t["name"])
 	}

@@ -146,8 +146,9 @@ generic failure.
 ### Platforms stored in the database (in progress)
 Job systems are moving from one Go reader each to "recipes" stored in the
 `job_platforms` table, and career sites we can't read will be recorded there
-automatically. The table exists and unreadable sites are recorded in it;
-reading jobs from recipes isn't built yet. See
+automatically. The table exists, unreadable sites are recorded in it, and
+Greenhouse and Lever are read from their recipes; the other systems still use
+Go readers. See
 [platform-recipes.md](platform-recipes.md).
 
 ## Background job sync and notifications
