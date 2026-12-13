@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,7 +19,12 @@ import (
 // added as a row in the job_platforms table instead of Go code. See
 // docs/platform-recipes.md for what each field means.
 type Recipe struct {
-	Name         string
+	Name string
+	// URLPattern recognises a career URL on this system. Its named groups,
+	// e.g. (?P<site>...), become placeholders such as {site} in the
+	// templates. It's also looked for in a career page's HTML, for company
+	// pages that link to the system.
+	URLPattern   string
 	Method       string            // GET or POST
 	URLTemplate  string            // may use {board}, {page}, {offset}, {size}
 	Headers      map[string]string // extra request headers
@@ -31,7 +37,66 @@ type Recipe struct {
 	// Fields maps id, title, location, url and description to paths inside
 	// one job. Location may list several paths; their values are joined.
 	Fields         map[string]Paths
-	JobURLTemplate string // builds the link from {id} and {board} when there's no url field
+	JobURLTemplate string // builds the link from {id}, {board} and named values when there's no url field
+}
+
+// placeholderRe finds a template placeholder that had no value.
+var placeholderRe = regexp.MustCompile(`\{[A-Za-z_]+\}`)
+
+// values returns the placeholders for a company: {board}, plus the named
+// groups of URLPattern, read from the career URL or, failing that, from the
+// board (which holds the system's URL when a company page linked to it).
+func (r Recipe) values(careerURL, board string) map[string]string {
+	vals := map[string]string{"board": board}
+	if r.URLPattern == "" {
+		return vals
+	}
+	re, err := regexp.Compile(r.URLPattern)
+	if err != nil {
+		return vals
+	}
+	m := re.FindStringSubmatch(careerURL)
+	if m == nil {
+		m = re.FindStringSubmatch(board)
+	}
+	for i, name := range re.SubexpNames() {
+		if name != "" && m != nil {
+			vals[name] = m[i]
+		}
+	}
+	return vals
+}
+
+// fill replaces the placeholders in a template; escape path-escapes the
+// values, for URLs.
+func fill(tmpl string, vals map[string]string, escape bool) string {
+	pairs := make([]string, 0, 2*len(vals))
+	for k, v := range vals {
+		if escape {
+			v = url.PathEscape(v)
+		}
+		pairs = append(pairs, "{"+k+"}", v)
+	}
+	return strings.NewReplacer(pairs...).Replace(tmpl)
+}
+
+// recipeMatching returns the recipe whose URLPattern matches s, if any.
+func recipeMatching(s string) (Recipe, string, bool) {
+	m := recipes.Load()
+	if m == nil {
+		return Recipe{}, "", false
+	}
+	for _, r := range *m {
+		if r.URLPattern == "" {
+			continue
+		}
+		if re, err := regexp.Compile(r.URLPattern); err == nil {
+			if found := re.FindString(s); found != "" {
+				return r, found, true
+			}
+		}
+	}
+	return Recipe{}, "", false
 }
 
 // Paths is one or more JSON paths. In the database it's either a string or
@@ -84,9 +149,10 @@ const (
 // FetchRecipeJobs reads a company's jobs through a recipe. board is the
 // company's ID on the system. maxPages caps how many pages are read when
 // the recipe pages (0 means no cap).
-func FetchRecipeJobs(ctx context.Context, r Recipe, board string, maxPages int) ([]Job, error) {
-	if board == "" && strings.Contains(r.URLTemplate+r.BodyTemplate, "{board}") {
-		return nil, ErrMissingBoard
+func FetchRecipeJobs(ctx context.Context, r Recipe, careerURL, board string, maxPages int) ([]Job, error) {
+	vals := r.values(careerURL, board)
+	if board == "" {
+		delete(vals, "board") // so a template needing one is reported as missing it
 	}
 
 	paged := (r.Paging == "page" || r.Paging == "offset") && r.PageSize > 0
@@ -97,14 +163,15 @@ func FetchRecipeJobs(ctx context.Context, r Recipe, board string, maxPages int) 
 	var jobs []Job
 	for i := 0; ; i++ {
 		page := r.FirstPage + i
-		data, err := r.request(ctx, board, page, i*r.PageSize)
+		vals["page"], vals["offset"], vals["size"] = strconv.Itoa(page), strconv.Itoa(i*r.PageSize), strconv.Itoa(r.PageSize)
+		data, err := r.request(ctx, vals)
 		if err != nil {
 			return nil, err
 		}
 
 		list := lookup(data, r.JobsPath)
 		for _, item := range list {
-			if job, ok := r.job(item, board); ok {
+			if job, ok := r.job(item, vals); ok {
 				jobs = append(jobs, job)
 			}
 		}
@@ -112,10 +179,13 @@ func FetchRecipeJobs(ctx context.Context, r Recipe, board string, maxPages int) 
 		if !paged || len(list) == 0 || i+1 >= maxPages {
 			break
 		}
-		if total, err := strconv.Atoi(firstValue(data, r.TotalPath)); err == nil && (i+1)*r.PageSize >= total {
-			break
-		}
-		if len(list) < r.PageSize { // a short page is the last one
+		// With a total, trust it: some APIs (Oracle) return a few less than a
+		// full page mid-way. Without one, a short page is the last one.
+		if total, err := strconv.Atoi(firstValue(data, r.TotalPath)); err == nil {
+			if (i+1)*r.PageSize >= total {
+				break
+			}
+		} else if len(list) < r.PageSize {
 			break
 		}
 	}
@@ -123,29 +193,21 @@ func FetchRecipeJobs(ctx context.Context, r Recipe, board string, maxPages int) 
 }
 
 // request sends one page's request and decodes the JSON response.
-func (r Recipe) request(ctx context.Context, board string, page, offset int) (any, error) {
-	fill := func(s string, escape bool) string {
-		b := board
-		if escape {
-			b = url.PathEscape(board)
-		}
-		return strings.NewReplacer(
-			"{board}", b,
-			"{page}", strconv.Itoa(page),
-			"{offset}", strconv.Itoa(offset),
-			"{size}", strconv.Itoa(r.PageSize),
-		).Replace(s)
+func (r Recipe) request(ctx context.Context, vals map[string]string) (any, error) {
+	reqURL, reqBody := fill(r.URLTemplate, vals, true), fill(r.BodyTemplate, vals, false)
+	if placeholderRe.MatchString(reqURL) || placeholderRe.MatchString(reqBody) {
+		return nil, ErrMissingBoard // the company's ID on the system couldn't be worked out
 	}
 
 	var body io.Reader
-	if r.BodyTemplate != "" {
-		body = strings.NewReader(fill(r.BodyTemplate, false))
+	if reqBody != "" {
+		body = strings.NewReader(reqBody)
 	}
 	method := r.Method
 	if method == "" {
 		method = http.MethodGet
 	}
-	req, err := http.NewRequestWithContext(ctx, method, fill(r.URLTemplate, true), body)
+	req, err := http.NewRequestWithContext(ctx, method, reqURL, body)
 	if err != nil {
 		return nil, fmt.Errorf("building %s request: %w", r.Name, err)
 	}
@@ -184,7 +246,7 @@ func (r Recipe) request(ctx context.Context, board string, page, offset int) (an
 
 // job builds a Job from one item of the list. Items without a title are
 // skipped.
-func (r Recipe) job(item any, board string) (Job, bool) {
+func (r Recipe) job(item any, vals map[string]string) (Job, bool) {
 	field := func(name string) string {
 		for _, p := range r.Fields[name] {
 			if s := firstValue(item, p); s != "" {
@@ -201,7 +263,11 @@ func (r Recipe) job(item any, board string) (Job, bool) {
 	id := field("id")
 	link := field("url")
 	if link == "" && r.JobURLTemplate != "" {
-		link = strings.NewReplacer("{id}", url.PathEscape(id), "{board}", url.PathEscape(board)).Replace(r.JobURLTemplate)
+		withID := map[string]string{"id": id}
+		for k, v := range vals {
+			withID[k] = v
+		}
+		link = fill(r.JobURLTemplate, withID, true)
 	}
 	if id == "" {
 		id = link

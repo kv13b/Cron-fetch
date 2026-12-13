@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,7 +49,7 @@ func refresh(ctx context.Context, pool *pgxpool.Pool) {
 // with a warning, so one bad row doesn't stop the others.
 func Load(ctx context.Context, pool *pgxpool.Pool) ([]fetcher.Recipe, error) {
 	const query = `
-		SELECT name, method, url_template, headers, body_template, paging,
+		SELECT name, url_pattern, method, url_template, headers, body_template, paging,
 			page_size, first_page, jobs_path, total_path, fields, job_url_template
 		FROM job_platforms
 		WHERE status = 'working'
@@ -65,7 +66,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) ([]fetcher.Recipe, error) {
 			r              fetcher.Recipe
 			headers, field []byte
 		)
-		if err := rows.Scan(&r.Name, &r.Method, &r.URLTemplate, &headers, &r.BodyTemplate, &r.Paging,
+		if err := rows.Scan(&r.Name, &r.URLPattern, &r.Method, &r.URLTemplate, &headers, &r.BodyTemplate, &r.Paging,
 			&r.PageSize, &r.FirstPage, &r.JobsPath, &r.TotalPath, &field, &r.JobURLTemplate); err != nil {
 			return nil, err
 		}
@@ -79,6 +80,9 @@ func Load(ctx context.Context, pool *pgxpool.Pool) ([]fetcher.Recipe, error) {
 }
 
 func decode(r *fetcher.Recipe, headers, fields []byte) error {
+	if _, err := regexp.Compile(r.URLPattern); err != nil {
+		return fmt.Errorf("url_pattern: %w", err)
+	}
 	if err := json.Unmarshal(headers, &r.Headers); err != nil {
 		return fmt.Errorf("headers: %w", err)
 	}

@@ -1,9 +1,9 @@
 # Platform recipes: career platforms stored in the database
 
-**Status:** in progress. Steps 1–3 are done: the `job_platforms` table
-exists, sites we can't read are recorded in it, and the shared reader reads
-Greenhouse and Lever from their recipes. The other systems still use their Go
-readers.
+**Status:** in progress. Steps 1–4 are done: the `job_platforms` table
+exists, sites we can't read are recorded in it, the shared reader reads
+Greenhouse and Lever from their recipes, and Oracle works from its row alone,
+with no Go code. The other systems still use their Go readers.
 
 ## Why
 
@@ -29,7 +29,7 @@ system:
 |---|---|---|
 | `name` | vendor name, or the site's host if unrecognised | `lever` |
 | `status` | `waiting` (no recipe yet), `working`, `disabled` | `working` |
-| `url_pattern` | regex matched against the career URL | `jobs\.lever\.co/` |
+| `url_pattern` | regex that recognises the system's career URLs; named groups become placeholders (see below) | Oracle: `https://(?P<host>[A-Za-z0-9.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/[A-Za-z-]+/sites/(?P<site>[A-Za-z0-9_]+)` |
 | `html_pattern` | regex matched against the career page's HTML | `jobs\.lever\.co/` |
 | `board_pattern` | regex whose first group is the company's ID | `jobs\.lever\.co/([a-z0-9_-]+)` |
 | `method` | `GET` or `POST` | `GET` |
@@ -49,6 +49,22 @@ system:
 
 The database refuses a `working` row without a `url_template` and a `title`
 field.
+
+### Values from the career URL
+
+Some systems need more than one value per company. Oracle needs the
+company's server and site code, and both are in its career URL. Named groups
+in `url_pattern`, such as `(?P<site>...)`, become placeholders (`{site}`) in
+`url_template`, `body_template` and `job_url_template`, next to `{board}`,
+`{page}`, `{offset}` and `{size}`.
+
+`url_pattern` is also how a system with a recipe is **recognised**: a career
+URL that matches it is saved with that platform, and a company page whose
+HTML contains a matching link is saved with the link as its `board`, so the
+values are read from the link instead. If a template still has a
+placeholder with no value, the reader reports `ErrMissingBoard` instead of
+sending a broken request. A system with an empty `url_pattern` (Greenhouse
+and Lever, for now) is recognised by Go code.
 
 ### Paths
 
@@ -70,8 +86,10 @@ such as `categories.location`.
 ### Paging
 
 With `paging` set to `page` or `offset` and a `page_size`, pages are read
-until one comes back empty or short, `total_path` says all jobs are read, or
-the page cap is hit (the caller's, at most 200). `{page}` starts at
+until one comes back empty, `total_path` says all jobs are read, or the page
+cap is hit (the caller's, at most 200). Without a `total_path`, a short page
+also ends it; with one, a short page doesn't, because Oracle sometimes returns
+98 of 100 mid-way. `{page}` starts at
 `first_page`; `{offset}` starts at 0 and grows by `page_size`.
 
 ## How it will work
@@ -133,7 +151,11 @@ before everyone gets it.
    give, and a live comparison matched 989 real jobs (Cloudflare, Valtech,
    Palantir). Their Go readers stay as a fallback until step 5, and their
    detection is still in Go.
-4. Add Oracle as the first system that's only a row, with no Go code.
+4. ~~Add Oracle as the first system that's only a row.~~ Done.
+   `migrations/013_seed_oracle_recipe.sql` adds it; the only code changes were
+   generic (values from the career URL, recognising systems by
+   `url_pattern`). A live read of Oracle's own career site got 3,281 of its
+   3,283 jobs in about 80 seconds (33 pages, read one after another).
 5. Move the other JSON readers onto it one at a time, deleting their old code.
    Seed rows go in migrations so they're versioned in git, and each system
    keeps a sample response in the tests.

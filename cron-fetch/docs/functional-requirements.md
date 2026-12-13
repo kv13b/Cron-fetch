@@ -136,10 +136,11 @@ the same fetch pipeline:
 ### Supported platforms
 TalentBrew, Greenhouse, Workday, Lever, Ashby, SmartRecruiters, Workable,
 Recruitee, BeeSite, Spire2Grow (Myntra; other spire2grow sites need the
-workspace ID saved as `board`).
+workspace ID saved as `board`), Oracle Recruiting Cloud (from its recipe in
+`job_platforms`; needs migration 013).
 
-A handful of other platforms (Taleo, iCIMS, SuccessFactors, Oracle
-Recruiting, Teamtailor, Personio, Jobvite) are *recognised* by their markers
+A handful of other platforms (Taleo, iCIMS, SuccessFactors, Teamtailor,
+Personio, Jobvite) are *recognised* by their markers
 but not yet fetchable — the API reports which one by name instead of a
 generic failure.
 
@@ -147,8 +148,8 @@ generic failure.
 Job systems are moving from one Go reader each to "recipes" stored in the
 `job_platforms` table, and career sites we can't read will be recorded there
 automatically. The table exists, unreadable sites are recorded in it, and
-Greenhouse and Lever are read from their recipes; the other systems still use
-Go readers. See
+Greenhouse, Lever and Oracle are read from their recipes (Oracle has no Go
+reader at all); the other systems still use Go readers. See
 [platform-recipes.md](platform-recipes.md).
 
 ## Background job sync and notifications

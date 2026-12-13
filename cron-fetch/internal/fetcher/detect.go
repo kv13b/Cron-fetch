@@ -155,6 +155,12 @@ func scanPage(html string) Detection {
 		return Detection{Platform: PlatformGreenhouse}
 	}
 
+	// A link to a system that has a recipe; the link itself is the board, so
+	// the recipe can read its values from it.
+	if r, found, ok := recipeMatching(html); ok {
+		return Detection{Platform: r.Name, Board: found}
+	}
+
 	for _, v := range unsupportedVendors {
 		if v.re.MatchString(html) {
 			return Detection{Platform: v.name}

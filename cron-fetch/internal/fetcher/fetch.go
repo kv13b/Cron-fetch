@@ -29,8 +29,12 @@ var (
 	ErrWorkdaySiteNotFound = errors.New("workday career site not found")
 )
 
-// IsKnownPlatform reports whether p is a platform value companies may store.
+// IsKnownPlatform reports whether p is a platform value companies may store:
+// one with a Go reader, or one with a recipe.
 func IsKnownPlatform(p string) bool {
+	if _, ok := recipeFor(p); ok {
+		return true
+	}
 	switch p {
 	case PlatformTalentBrew, PlatformGreenhouse, PlatformWorkday, PlatformLever,
 		PlatformAshby, PlatformSmartRecruiters, PlatformWorkable, PlatformRecruitee, PlatformBeeSite, PlatformSpire2Grow:
@@ -42,6 +46,9 @@ func IsKnownPlatform(p string) bool {
 // NeedsBoard reports whether reading the platform requires a board name (the
 // company's slug on it). TalentBrew and Workday work from the career URL alone.
 func NeedsBoard(platform string) bool {
+	if r, ok := recipeFor(platform); ok { // a recipe needs one only if it uses {board}
+		return strings.Contains(r.URLTemplate+r.BodyTemplate, "{board}")
+	}
 	return IsKnownPlatform(platform) && platform != PlatformTalentBrew && platform != PlatformWorkday
 }
 
@@ -52,6 +59,10 @@ func DetectPlatform(careerURL string) (platform, board string) {
 	u, err := url.Parse(careerURL)
 	if err != nil {
 		return "", ""
+	}
+
+	if r, _, ok := recipeMatching(careerURL); ok {
+		return r.Name, ""
 	}
 
 	host := strings.ToLower(u.Hostname())
@@ -114,7 +125,7 @@ func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, m
 
 	// A recipe from the database wins over the Go reader for the same platform.
 	if r, ok := recipeFor(platform); ok {
-		return FetchRecipeJobs(ctx, r, board, maxPages)
+		return FetchRecipeJobs(ctx, r, careerURL, board, maxPages)
 	}
 
 	switch platform {

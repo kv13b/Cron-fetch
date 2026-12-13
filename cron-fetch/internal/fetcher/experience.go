@@ -79,6 +79,9 @@ func parseExperience(text string) parsedExperience {
 // getting one mean an extra request per job), so experience filtering can't
 // apply to them yet.
 func SupportsExperienceFilter(platform string) bool {
+	if r, ok := recipeFor(platform); ok {
+		return len(r.Fields["description"]) > 0
+	}
 	switch platform {
 	case PlatformGreenhouse, PlatformLever, PlatformAshby, PlatformWorkable, PlatformRecruitee, PlatformSpire2Grow:
 		return true
