@@ -14,12 +14,23 @@ import (
 // defaultFetchInterval is used when FETCH_INTERVAL_HOURS isn't set.
 const defaultFetchInterval = time.Hour
 
+// defaultFirecrawlMinInterval is used when FIRECRAWL_MIN_INTERVAL_HOURS isn't set.
+const defaultFirecrawlMinInterval = 6 * time.Hour
+
+// maxFirecrawlIntervalHours (one year) keeps the Duration conversion from overflowing.
+const maxFirecrawlIntervalHours = 8760
+
 // Config holds everything CronFetch reads from the environment at startup.
 type Config struct {
 	DatabaseURL      string
 	TelegramBotToken string
 	JWTSecret        string
 	FetchInterval    time.Duration
+	// Firecrawl fallback is disabled when FirecrawlAPIKey is empty.
+	FirecrawlAPIKey string
+	// FirecrawlBaseURL is the server root without /v2; empty means the default host.
+	FirecrawlBaseURL     string
+	FirecrawlMinInterval time.Duration
 	// CORSAllowedOrigins lists the browser origins allowed to call the API.
 	CORSAllowedOrigins []string
 }
@@ -35,6 +46,10 @@ func Load() (Config, error) {
 		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
 		JWTSecret:        os.Getenv("JWT_SECRET"),
 		FetchInterval:    defaultFetchInterval,
+
+		FirecrawlAPIKey:      strings.TrimSpace(os.Getenv("FIRECRAWL_API_KEY")),
+		FirecrawlBaseURL:     strings.TrimSpace(os.Getenv("FIRECRAWL_BASE_URL")),
+		FirecrawlMinInterval: defaultFirecrawlMinInterval,
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -50,6 +65,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("FETCH_INTERVAL_HOURS must be a positive number, got %q", raw)
 		}
 		cfg.FetchInterval = time.Duration(hours * float64(time.Hour))
+	}
+
+	if raw := strings.TrimSpace(os.Getenv("FIRECRAWL_MIN_INTERVAL_HOURS")); raw != "" {
+		hours, err := strconv.ParseFloat(raw, 64)
+		if err != nil || !(hours > 0 && hours <= maxFirecrawlIntervalHours) {
+			return Config{}, fmt.Errorf("FIRECRAWL_MIN_INTERVAL_HOURS must be a positive number up to %d, got %q", maxFirecrawlIntervalHours, raw)
+		}
+		cfg.FirecrawlMinInterval = time.Duration(hours * float64(time.Hour))
 	}
 
 	for _, o := range strings.Split(os.Getenv("CORS_ALLOWED_ORIGINS"), ",") {
