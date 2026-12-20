@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -72,10 +73,47 @@ func firecrawlEnabled() bool {
 	return firecrawl.key != ""
 }
 
-// firecrawlJobID names a job from its link. Step 3 replaces only this body
-// with a normalizing version.
+// trackingParams are query keys that never identify a job; utm_* is matched by prefix.
+var trackingParams = []string{"gclid", "fbclid", "mc_cid", "mc_eid", "gh_src", "lever-source", "_hsenc", "_hsmi"}
+
+// normalizeJobURL gives a link a canonical form for comparing and hashing only
+// (never for display). ok is false when raw does not parse.
+func normalizeJobURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", false
+	}
+	u.Scheme, u.Host = strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+	if p := u.Port(); (p == "80" && u.Scheme == "http") || (p == "443" && u.Scheme == "https") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+p)
+	}
+	u.User, u.Fragment, u.RawFragment = nil, "", ""
+	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
+	q := u.Query()
+	for k, v := range q {
+		drop := strings.HasPrefix(strings.ToLower(k), "utm_")
+		for _, t := range trackingParams {
+			drop = drop || strings.EqualFold(k, t)
+		}
+		if drop {
+			delete(q, k)
+		} else {
+			sort.Strings(v)
+		}
+	}
+	u.RawQuery = q.Encode() // sorted by key
+	return u.String(), true
+}
+
+// firecrawlJobID names a job from its normalized link, so cosmetic changes
+// (case, fragment, tracking params) keep the same ID. An unparsable link is
+// hashed as trimmed.
 func firecrawlJobID(rawURL string) string {
-	sum := sha256.Sum256([]byte(rawURL))
+	norm, ok := normalizeJobURL(rawURL)
+	if !ok {
+		norm = strings.TrimSpace(rawURL)
+	}
+	sum := sha256.Sum256([]byte(norm))
 	return "fc:" + hex.EncodeToString(sum[:])
 }
 
@@ -181,6 +219,7 @@ func fetchFirecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 		return nil, errors.New(msg)
 	}
 
+	pageNorm, _ := normalizeJobURL(page.String()) // page parsed above, so ok
 	var jobs []Job
 	seen := map[string]bool{}
 	for _, rawJob := range out.Data.JSON.Jobs {
@@ -205,11 +244,12 @@ func fetchFirecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 		if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			continue
 		}
+		u.User, u.Fragment, u.RawFragment = nil, "", "" // keep the real link, minus credentials and fragment
 		link := u.String()
 		if len(link) > maxFirecrawlURL {
 			continue
 		}
-		if strings.TrimRight(link, "/") == strings.TrimRight(page.String(), "/") {
+		if n, ok := normalizeJobURL(link); ok && n == pageNorm {
 			continue
 		}
 		id := firecrawlJobID(link)

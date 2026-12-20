@@ -364,3 +364,95 @@ func TestFirecrawlJobID(t *testing.T) {
 		t.Errorf("ids: %s %s", a, b)
 	}
 }
+
+func TestFirecrawlJobIDNormalizes(t *testing.T) {
+	base := firecrawlJobID("https://x.example/jobs/1?jobId=7&b=2")
+	same := []string{
+		"HTTPS://X.Example/jobs/1?jobId=7&b=2",
+		"https://x.example/jobs/1/?jobId=7&b=2",
+		"https://x.example/jobs/1?jobId=7&b=2#apply",
+		"https://x.example:443/jobs/1?jobId=7&b=2",
+		"https://user:pw@x.example/jobs/1?jobId=7&b=2",
+		"https://x.example/jobs/1?utm_source=a&jobId=7&b=2&gclid=z&UTM_Medium=m",
+		"https://x.example/jobs/1?b=2&jobId=7",
+		" https://x.example/jobs/1?jobId=7&b=2 ",
+	}
+	for _, s := range same {
+		if got := firecrawlJobID(s); got != base {
+			t.Errorf("%q: id differs", s)
+		}
+	}
+	if firecrawlJobID("http://x.example:80/a") != firecrawlJobID("http://x.example/a") {
+		t.Error("http :80 not dropped")
+	}
+	if firecrawlJobID("https://x.example:8443/a") == firecrawlJobID("https://x.example/a") {
+		t.Error("non-default port dropped")
+	}
+	for _, s := range []string{
+		"https://x.example/jobs/1?jobId=8&b=2",
+		"https://x.example/jobs/2?jobId=7&b=2",
+		"https://x.example/Jobs/1?jobId=7&b=2", // path stays case-sensitive
+	} {
+		if firecrawlJobID(s) == base {
+			t.Errorf("%q: id should differ", s)
+		}
+	}
+	if firecrawlJobID("https://x.example") != firecrawlJobID("https://x.example/") {
+		t.Error("bare root differs")
+	}
+}
+
+func TestFirecrawlJobIDUnparsable(t *testing.T) {
+	bad := "http://[bad/jobs"
+	id := firecrawlJobID(bad)
+	if id != firecrawlJobID("  "+bad+" ") || !strings.HasPrefix(id, "fc:") {
+		t.Errorf("id = %s", id)
+	}
+}
+
+func TestFirecrawlIDStableAcrossTitleChange(t *testing.T) {
+	a, err := fcRun(t, 200, fcWrap(`[{"title":"Engineer","location":"Pune","url":"https://acme.example/jobs/1?utm_source=x"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fcRun(t, 200, fcWrap(`[{"title":"Senior Engineer","location":"Remote","url":"https://ACME.example/jobs/1/#top"}]`))
+	if err != nil || a[0].ID != b[0].ID {
+		t.Fatalf("a=%+v b=%+v err=%v", a, b, err)
+	}
+}
+
+func TestFirecrawlUserinfoStripped(t *testing.T) {
+	jobs, err := fcRun(t, 200, fcWrap(`[{"title":"A","url":"https://user:pass@acme.example/jobs/1#x"}]`))
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+	if jobs[0].URL != "https://acme.example/jobs/1" || strings.Contains(jobs[0].URL, "pass") {
+		t.Errorf("URL = %q", jobs[0].URL)
+	}
+	if jobs[0].ID != firecrawlJobID("https://acme.example/jobs/1") {
+		t.Error("credentials affect ID")
+	}
+}
+
+func TestFirecrawlCareerPageVariantsDropped(t *testing.T) {
+	jobs, err := fcRun(t, 200, fcWrap(`[
+		{"title":"a","url":"https://acme.example/careers#top"},
+		{"title":"b","url":"https://ACME.example/careers"},
+		{"title":"c","url":"https://acme.example:443/careers"},
+		{"title":"d","url":"https://acme.example/careers/"},
+		{"title":"e","url":"https://u:p@acme.example/careers"},
+		{"title":"Keep","url":"https://acme.example/careers/1"}]`))
+	if err != nil || len(jobs) != 1 || jobs[0].Title != "Keep" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func TestFirecrawlCosmeticDuplicatesCollapse(t *testing.T) {
+	jobs, err := fcRun(t, 200, fcWrap(`[
+		{"title":"First","url":"https://acme.example/jobs/5?utm_source=a"},
+		{"title":"Second","url":"https://ACME.example/jobs/5/#x"},
+		{"title":"Other","url":"https://acme.example/jobs/5?jobId=1"}]`))
+	if err != nil || len(jobs) != 2 || jobs[0].Title != "First" || jobs[0].URL != "https://acme.example/jobs/5?utm_source=a" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
