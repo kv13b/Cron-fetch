@@ -456,3 +456,113 @@ func TestFirecrawlCosmeticDuplicatesCollapse(t *testing.T) {
 		t.Fatalf("jobs=%+v err=%v", jobs, err)
 	}
 }
+
+func TestFirecrawlMalformedQueryKeepsJobsDistinct(t *testing.T) {
+	for _, p := range [][2]string{
+		{"https://x.example/jobs?id=1;a", "https://x.example/jobs?id=2;b"},
+		{"https://x.example/jobs?id=%zz1", "https://x.example/jobs?id=%zz2"},
+	} {
+		if firecrawlJobID(p[0]) == firecrawlJobID(p[1]) {
+			t.Errorf("%q and %q share an ID", p[0], p[1])
+		}
+		if firecrawlJobID(p[0]) != firecrawlJobID(p[0]) {
+			t.Errorf("%q: ID not stable", p[0])
+		}
+	}
+}
+
+func TestFirecrawlMalformedQueryJobKept(t *testing.T) {
+	jobs, err := fcRun(t, 200, fcWrap(`[
+		{"title":"A","url":"https://acme.example/careers?id=1;a"},
+		{"title":"B","url":"https://acme.example/careers?id=1;a"},
+		{"title":"C","url":"https://acme.example/careers?id=2;b"}]`))
+	if err != nil || len(jobs) != 2 || jobs[0].Title != "A" || jobs[1].Title != "C" || jobs[0].ID == jobs[1].ID {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func TestFirecrawlRouteFragments(t *testing.T) {
+	if firecrawlJobID("https://x.example/#/jobs/1") == firecrawlJobID("https://x.example/#/jobs/2") {
+		t.Error("#/ routes collapse")
+	}
+	if firecrawlJobID("https://x.example/#!/jobs/1") == firecrawlJobID("https://x.example/#!/jobs/2") {
+		t.Error("#!/ routes collapse")
+	}
+	plain := firecrawlJobID("https://x.example/jobs")
+	for _, f := range []string{"#top", "#apply", "#section", "#"} {
+		if firecrawlJobID("https://x.example/jobs"+f) != plain {
+			t.Errorf("%q not dropped", f)
+		}
+	}
+	jobs, err := fcRun(t, 200, fcWrap(`[
+		{"title":"One","url":"https://acme.example/#/jobs/1"},
+		{"title":"Two","url":"https://acme.example/#!/jobs/1"},
+		{"title":"Three","url":"https://acme.example/jobs/3#apply"}]`))
+	if err != nil || len(jobs) != 3 || jobs[0].URL != "https://acme.example/#/jobs/1" ||
+		jobs[1].URL != "https://acme.example/#!/jobs/1" || jobs[2].URL != "https://acme.example/jobs/3" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func TestFirecrawlHashCareerPage(t *testing.T) {
+	srv, _, _ := fcServer(t, 200, fcWrap(`[
+		{"title":"Self","url":"https://site.example/#/careers"},
+		{"title":"Job","url":"https://site.example/#/jobs/9"}]`))
+	fcSetup(t, srv.URL)
+	jobs, err := fetchFirecrawlJobs(context.Background(), "https://site.example/#/careers")
+	if err != nil || len(jobs) != 1 || jobs[0].Title != "Job" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func fcRunCareer(t *testing.T, career, jobsJSON string) ([]Job, error) {
+	t.Helper()
+	srv, _, _ := fcServer(t, 200, fcWrap(jobsJSON))
+	fcSetup(t, srv.URL)
+	return fetchFirecrawlJobs(context.Background(), career)
+}
+
+func TestFirecrawlEmptyRouteOnHashCareerPage(t *testing.T) {
+	jobs, err := fcRunCareer(t, "https://site.example/#/", `[
+		{"title":"Self","url":"https://site.example/"},
+		{"title":"Job","url":"https://site.example/#/jobs/9"}]`)
+	if err != nil || len(jobs) != 1 || jobs[0].Title != "Job" || jobs[0].URL != "https://site.example/#/jobs/9" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func TestFirecrawlEmptyRouteLinksDropped(t *testing.T) {
+	jobs, err := fcRunCareer(t, "https://site.example/", `[
+		{"title":"a","url":"https://site.example/#/"},
+		{"title":"b","url":"https://site.example/#!/"},
+		{"title":"c","url":"https://site.example/#!"},
+		{"title":"Job","url":"https://site.example/#/jobs/9"}]`)
+	if err != nil || len(jobs) != 1 || jobs[0].Title != "Job" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func TestFirecrawlEmptyRouteIDsAndURL(t *testing.T) {
+	plain := firecrawlJobID("https://x/jobs/1")
+	for _, f := range []string{"#/", "#!", "#!/"} {
+		if firecrawlJobID("https://x/jobs/1"+f) != plain {
+			t.Errorf("%q changes the ID", f)
+		}
+	}
+	if firecrawlJobID("https://x/#/jobs/1") == firecrawlJobID("https://x/#/jobs/2") {
+		t.Error("#/jobs/1 and #/jobs/2 collapse")
+	}
+	jobs, err := fcRun(t, 200, fcWrap(`[
+		{"title":"Empty","url":"https://acme.example/jobs/1#/"},
+		{"title":"Route","url":"https://acme.example/jobs/2#/jobs/9"}]`))
+	if err != nil || len(jobs) != 2 || jobs[0].URL != "https://acme.example/jobs/1" || jobs[1].URL != "https://acme.example/jobs/2#/jobs/9" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}
+
+func TestFirecrawlMalformedQueryURLVerbatim(t *testing.T) {
+	jobs, err := fcRun(t, 200, fcWrap(`[{"title":"A","url":"https://acme.example/jobs?id=1;a"}]`))
+	if err != nil || len(jobs) != 1 || jobs[0].URL != "https://acme.example/jobs?id=1;a" {
+		t.Fatalf("jobs=%+v err=%v", jobs, err)
+	}
+}

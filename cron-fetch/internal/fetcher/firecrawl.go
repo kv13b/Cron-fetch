@@ -87,22 +87,35 @@ func normalizeJobURL(raw string) (string, bool) {
 	if p := u.Port(); (p == "80" && u.Scheme == "http") || (p == "443" && u.Scheme == "https") {
 		u.Host = strings.TrimSuffix(u.Host, ":"+p)
 	}
-	u.User, u.Fragment, u.RawFragment = nil, "", ""
+	u.User = nil
+	dropAnchor(u)
 	u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
-	q := u.Query()
-	for k, v := range q {
-		drop := strings.HasPrefix(strings.ToLower(k), "utm_")
-		for _, t := range trackingParams {
-			drop = drop || strings.EqualFold(k, t)
+	// A query that does not parse is left exactly as written, so distinct jobs stay distinct.
+	if q, err := url.ParseQuery(u.RawQuery); err == nil {
+		for k, v := range q {
+			drop := strings.HasPrefix(strings.ToLower(k), "utm_")
+			for _, t := range trackingParams {
+				drop = drop || strings.EqualFold(k, t)
+			}
+			if drop {
+				delete(q, k)
+			} else {
+				sort.Strings(v)
+			}
 		}
-		if drop {
-			delete(q, k)
-		} else {
-			sort.Strings(v)
-		}
+		u.RawQuery = q.Encode() // sorted by key
 	}
-	u.RawQuery = q.Encode() // sorted by key
 	return u.String(), true
+}
+
+// dropAnchor keeps a fragment that looks like a route ("#/..." or "#!...") and has
+// content after the "!" and slashes, because on hash-routed sites it can be the
+// job's identity. Anchors (#top) and empty routes (#/, #!, #!/) are dropped.
+func dropAnchor(u *url.URL) {
+	route := strings.HasPrefix(u.Fragment, "/") || strings.HasPrefix(u.Fragment, "!")
+	if !route || strings.Trim(strings.TrimPrefix(u.Fragment, "!"), "/") == "" {
+		u.Fragment, u.RawFragment = "", ""
+	}
 }
 
 // firecrawlJobID names a job from its normalized link, so cosmetic changes
@@ -244,7 +257,8 @@ func fetchFirecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 		if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			continue
 		}
-		u.User, u.Fragment, u.RawFragment = nil, "", "" // keep the real link, minus credentials and fragment
+		u.User = nil // keep the real link, minus credentials and anchor fragment
+		dropAnchor(u)
 		link := u.String()
 		if len(link) > maxFirecrawlURL {
 			continue
