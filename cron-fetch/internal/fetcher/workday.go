@@ -4,17 +4,23 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
-
-	"golang.org/x/sync/errgroup"
+	"time"
 )
 
 // workdayPageSize is Workday's maximum: a larger limit is rejected with 400.
 const workdayPageSize = 20
+
+// workdayMaxWaits is how many times in a row background work waits
+// workdayWait for a rate limit to lift. A block lasts over 40 seconds.
+const workdayMaxWaits = 3
+
+var workdayWait = time.Minute // a variable so tests don't wait
 
 // workdayLocale matches URL segments like "en-US" so they aren't mistaken
 // for the career site's name.
@@ -53,18 +59,21 @@ func parseWorkdayURL(careerURL string) (workdaySite, bool) {
 }
 
 type workdayPage struct {
-	Total       int `json:"total"`
-	JobPostings []struct {
-		Title         string   `json:"title"`
-		ExternalPath  string   `json:"externalPath"`
-		LocationsText string   `json:"locationsText"`
-		BulletFields  []string `json:"bulletFields"`
-	} `json:"jobPostings"`
+	Total       int              `json:"total"`
+	JobPostings []workdayPosting `json:"jobPostings"`
+}
+
+type workdayPosting struct {
+	Title         string   `json:"title"`
+	ExternalPath  string   `json:"externalPath"`
+	LocationsText string   `json:"locationsText"`
+	BulletFields  []string `json:"bulletFields"`
 }
 
 // FetchWorkdayJobs reads a company's Workday career site through the JSON
 // endpoint its own page uses. Everything needed (tenant, site) comes from
-// the URL. maxPages caps how many pages (20 jobs each) are read.
+// the URL. maxPages caps how many pages (20 jobs each) are read. If Workday
+// limits our requests midway, the jobs read so far come with a *PartialError.
 //
 // Jobs with several locations only say "2 Locations" in the listing, so
 // location filters can't match them without reading each job's detail page.
@@ -75,49 +84,37 @@ func FetchWorkdayJobs(ctx context.Context, careerURL string, maxPages int) ([]Jo
 	}
 	endpoint := workdayAPIURL(site)
 
-	first, err := fetchWorkdayPage(ctx, endpoint, 0)
-	if err != nil {
-		return nil, err
-	}
-
-	// Workday only reports the total on the first page; later pages say 0.
-	totalPages := (first.Total + workdayPageSize - 1) / workdayPageSize
-	if totalPages < 1 {
-		totalPages = 1
-	}
-	if maxPages > 0 && totalPages > maxPages {
-		totalPages = maxPages
-	}
-
-	// Indexed by page so results stay in order despite concurrent fetching.
-	pages := make([]workdayPage, totalPages)
-	pages[0] = first
-
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(maxConcurrentPages)
-	for page := 1; page < totalPages; page++ {
-		g.Go(func() error {
-			p, err := fetchWorkdayPage(gctx, endpoint, page*workdayPageSize)
-			if err != nil {
-				return fmt.Errorf("page %d: %w", page+1, err)
-			}
-			pages[page] = p
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
-		return nil, err
-	}
-
-	// Jobs posted mid-scan can shift the offsets and repeat a listing.
-	seen := make(map[string]bool)
+	// One page at a time: Workday blocks an address for a while after a burst
+	// of requests, about 9 when last measured.
 	var jobs []Job
-	for _, p := range pages {
-		for _, posting := range p.JobPostings {
-			id := posting.ExternalPath
-			if len(posting.BulletFields) > 0 {
-				id = posting.BulletFields[0]
+	seen := make(map[string]bool) // jobs posted mid-scan shift the offsets and repeat a listing
+	total, totalPages := 0, 1
+	for page := 0; page < totalPages; page++ {
+		p, err := fetchWorkdayPage(ctx, endpoint, page*workdayPageSize)
+		for wait := 0; errors.Is(err, ErrRateLimited) && isBackground(ctx) && wait < workdayMaxWaits; wait++ {
+			select {
+			case <-time.After(workdayWait):
+				p, err = fetchWorkdayPage(ctx, endpoint, page*workdayPageSize)
+			case <-ctx.Done():
+				return nil, ctx.Err()
 			}
+		}
+		if errors.Is(err, ErrRateLimited) && len(jobs) > 0 {
+			return jobs, &PartialError{Read: len(jobs), Total: total}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("page %d: %w", page+1, err)
+		}
+
+		if page == 0 { // Workday only reports the total on the first page; later pages say 0
+			total = p.Total
+			totalPages = (total + workdayPageSize - 1) / workdayPageSize
+			if maxPages > 0 && totalPages > maxPages {
+				totalPages = maxPages
+			}
+		}
+		for _, posting := range p.JobPostings {
+			id := posting.id()
 			if seen[id] {
 				continue
 			}
@@ -126,12 +123,50 @@ func FetchWorkdayJobs(ctx context.Context, careerURL string, maxPages int) ([]Jo
 			jobs = append(jobs, Job{
 				ID:       id,
 				Title:    strings.TrimSpace(posting.Title),
-				Location: strings.TrimSpace(posting.LocationsText),
+				Location: posting.location(id),
 				URL:      "https://" + site.Host + "/" + site.Site + posting.ExternalPath,
 			})
 		}
 	}
 	return jobs, nil
+}
+
+// id is the requisition number. Which bullet holds it depends on the company
+// (Thomson Reuters lists the city first), but the job's path ends with it,
+// sometimes with a repost number: ".../Data-Scientist_JREQ206627-1".
+func (p workdayPosting) id() string {
+	suffix := p.ExternalPath[strings.LastIndex(p.ExternalPath, "_")+1:]
+	for _, b := range p.BulletFields {
+		if b != "" && (suffix == b || strings.HasPrefix(suffix, b+"-")) {
+			return b
+		}
+	}
+	return p.ExternalPath
+}
+
+// location is the listing's own text. Companies that leave it out show places
+// as bullets instead, without the country, which is in the job's path:
+// "/job/India-Hyderabad-Telangana/...".
+func (p workdayPosting) location(id string) string {
+	if text := strings.TrimSpace(p.LocationsText); text != "" {
+		return text
+	}
+	var places []string
+	if parts := strings.Split(p.ExternalPath, "/"); len(parts) > 3 { // "", job, place, title
+		places = append(places, strings.ReplaceAll(parts[2], "-", " "))
+	}
+	for _, b := range p.BulletFields {
+		if b == id {
+			continue
+		}
+		for _, place := range strings.Split(b, ";") {
+			place = strings.TrimSpace(place)
+			if place != "" && !strings.Contains(strings.Join(places, "; "), place) {
+				places = append(places, place)
+			}
+		}
+	}
+	return strings.Join(places, "; ")
 }
 
 func fetchWorkdayPage(ctx context.Context, endpoint string, offset int) (workdayPage, error) {
@@ -162,6 +197,8 @@ func fetchWorkdayPage(ctx context.Context, endpoint string, offset int) (workday
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return workdayPage{}, ErrWorkdaySiteNotFound
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return workdayPage{}, ErrRateLimited
 	case resp.StatusCode != http.StatusOK:
 		return workdayPage{}, fmt.Errorf("workday returned status %d", resp.StatusCode)
 	}

@@ -130,14 +130,6 @@ func firecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 	}
 }
 
-type noFirecrawlKey struct{}
-
-// WithoutFirecrawl returns a context whose FetchJobs calls never use
-// Firecrawl, for automatic work that shouldn't spend credits.
-func WithoutFirecrawl(ctx context.Context) context.Context {
-	return context.WithValue(ctx, noFirecrawlKey{}, true)
-}
-
 // FromFirecrawl reports whether jobs were read by Firecrawl, whose job IDs
 // never match the ones other readers give the same jobs.
 func FromFirecrawl(jobs []Job) bool {

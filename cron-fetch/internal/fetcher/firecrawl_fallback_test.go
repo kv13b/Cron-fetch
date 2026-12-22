@@ -83,9 +83,21 @@ func TestFetchJobs_FirecrawlSkippedForSavedPlatform(t *testing.T) {
 	}
 }
 
-func TestFetchJobs_WithoutFirecrawl(t *testing.T) {
+func TestFetchJobs_FirecrawlForBlockedSite(t *testing.T) {
+	_, calls := fcFallback(t, 200, fcOneJob, time.Hour, nil)
+	blocked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer blocked.Close()
+	jobs, err := FetchJobs(context.Background(), blocked.URL, "", "", 1)
+	if err != nil || len(jobs) != 1 || calls.Load() != 1 {
+		t.Errorf("jobs=%+v err=%v calls=%d", jobs, err, calls.Load())
+	}
+}
+
+func TestFetchJobs_BackgroundSkipsFirecrawl(t *testing.T) {
 	url, calls := fcFallback(t, 200, fcOneJob, time.Hour, nil)
-	if _, err := FetchJobs(WithoutFirecrawl(context.Background()), url, "", "", 1); !errors.Is(err, ErrUnsupportedPlatform) {
+	if _, err := FetchJobs(Background(context.Background()), url, "", "", 1); !errors.Is(err, ErrUnsupportedPlatform) {
 		t.Errorf("err = %v, want ErrUnsupportedPlatform", err)
 	}
 	if n := calls.Load(); n != 0 {

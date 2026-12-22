@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -54,9 +55,13 @@ func CompanyJobs(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 
 		jobs, err := fetcher.FetchJobs(r.Context(), company.CareerURL, company.Platform, company.Board, maxPagesPerFetch)
-		if err != nil {
+		var partial *fetcher.PartialError
+		if err != nil && !errors.As(err, &partial) {
 			var unsupported *fetcher.UnsupportedPlatformError
 			switch {
+			case errors.Is(err, fetcher.ErrRateLimited):
+				writeError(w, http.StatusServiceUnavailable, "this career site is limiting how often we can read it — try again in a minute")
+				return
 			case errors.As(err, &unsupported):
 				slog.Warn("company jobs: unsupported platform", "platform", unsupported.Platform, "career_url", company.CareerURL)
 				writeError(w, http.StatusUnprocessableEntity, "this career site uses "+unsupported.Platform+", which isn't supported yet — supported: "+supportedPlatforms)
@@ -88,6 +93,9 @@ func CompanyJobs(pool *pgxpool.Pool) http.HandlerFunc {
 			TotalScanned: len(jobs),
 			TotalMatched: len(matched),
 			Jobs:         matched,
+		}
+		if partial != nil {
+			resp.Warnings = append(resp.Warnings, fmt.Sprintf("this career site limits how much we can read at once, so only the first %d of its %d jobs were checked", partial.Read, partial.Total))
 		}
 		if company.MinExperienceYears != nil || company.MaxExperienceYears != nil {
 			if fetcher.SupportsExperienceFilter(company.Platform) {

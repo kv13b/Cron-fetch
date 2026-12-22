@@ -24,7 +24,7 @@ const maxPagesPerFetch = 100
 // doesn't stop the rest. Firecrawl is left out to save credits, so companies
 // only it can read are synced by Sync now alone.
 func SyncAll(ctx context.Context, pool *pgxpool.Pool, botToken string) {
-	ctx = fetcher.WithoutFirecrawl(ctx)
+	ctx = fetcher.Background(ctx)
 	companies, err := listConnectedCompanies(ctx, pool)
 	if err != nil {
 		slog.Error("jobsync: listing companies", "error", err)

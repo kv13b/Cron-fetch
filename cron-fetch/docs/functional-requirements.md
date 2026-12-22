@@ -146,7 +146,7 @@ generic failure.
 
 ### Firecrawl fallback (optional)
 With `FIRECRAWL_API_KEY` set, a career page on no supported platform and
-without `JobPosting` data is read by [Firecrawl](https://firecrawl.dev), an
+without `JobPosting` data, or one that blocks us, is read by [Firecrawl](https://firecrawl.dev), an
 outside service that receives the career URL and picks out the jobs with AI.
 
 - Each career page is read at most once per `FIRECRAWL_MIN_INTERVAL_HOURS`
@@ -160,6 +160,13 @@ outside service that receives the career URL and picks out the jobs with AI.
   their own link are skipped.
 - When a company switches between Firecrawl and another reader, the next sync
   records a silent baseline, because the job IDs differ.
+
+### Workday rate limits
+Workday blocks an address for about a minute after a burst of requests (about
+9 pages of 20 jobs). Opening such a company's jobs shows what was read, with a
+warning. The background sync waits and reads the whole list, which takes a few
+minutes for a big site. A partial list is never recorded, so Sync now reports
+a failure for these companies and leaves them to the background sync.
 
 ### Platforms stored in the database (in progress)
 Job systems are moving from one Go reader each to "recipes" stored in the

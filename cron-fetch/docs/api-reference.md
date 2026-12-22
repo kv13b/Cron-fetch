@@ -392,6 +392,7 @@ frontend to show a loading state, not expect an instant response.
 | 422 | `{"error":"no workday career site found at the saved career_url"}` | |
 | 422 | `{"error":"this site's job board name couldn't be worked out — save the company with its platform and board name"}` | |
 | 422 | `{"error":"no job board found with the saved board name"}` | wrong `board` value |
+| 503 | `{"error":"this career site is limiting how often we can read it — try again in a minute"}` | nothing could be read; if some jobs were, the response is `200` with a `warnings` entry |
 | 502 | `{"error":"could not fetch jobs from the career page"}` | the career site itself errored or timed out |
 
 ---

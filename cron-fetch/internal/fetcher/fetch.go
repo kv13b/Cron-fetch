@@ -3,6 +3,7 @@ package fetcher
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -27,7 +28,30 @@ var (
 	ErrBoardNotFound = errors.New("job board not found")
 	// ErrWorkdaySiteNotFound means the Workday tenant has no career site with that name.
 	ErrWorkdaySiteNotFound = errors.New("workday career site not found")
+	// ErrRateLimited means the career site is refusing requests for a while.
+	ErrRateLimited = errors.New("career site is limiting requests, try again in a minute")
 )
+
+// PartialError comes with the jobs read before the career site started
+// limiting requests. Such a list is fine to show but not to record: the jobs
+// missing from it would look new next time.
+type PartialError struct{ Read, Total int }
+
+func (e *PartialError) Error() string {
+	return fmt.Sprintf("career site limited requests after %d of %d jobs", e.Read, e.Total)
+}
+
+func (e *PartialError) Unwrap() error { return ErrRateLimited }
+
+type backgroundKey struct{}
+
+// Background marks ctx as automatic work with nobody waiting on it: FetchJobs
+// then waits out rate limits, and never spends Firecrawl credits.
+func Background(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundKey{}, true)
+}
+
+func isBackground(ctx context.Context) bool { return ctx.Value(backgroundKey{}) != nil }
 
 // IsKnownPlatform reports whether p is a platform value companies may store:
 // one with a Go reader, or one with a recipe.
@@ -103,23 +127,27 @@ func DetectPlatform(careerURL string) (platform, board string) {
 // platform and board are what was saved for the company (see Detect); when
 // no platform is saved, it is detected now. If nothing is recognised, the
 // page is tried as TalentBrew, then for embedded JobPosting data (see
-// jsonLDJobs), then by Firecrawl if it's configured; only if all find nothing
-// is ErrUnsupportedPlatform returned. Firecrawl costs credits, so a company
-// with a saved platform never uses it.
+// jsonLDJobs); only if both find nothing is ErrUnsupportedPlatform returned.
+// A page we can't read for any reason, such as a site that blocks us, is then
+// tried with Firecrawl if it's configured. Firecrawl costs credits, so a
+// company with a saved platform never uses it.
+//
+// With a *PartialError, the jobs read so far are returned too.
 func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
 	jobs, err := fetchPlatformJobs(ctx, careerURL, platform, board, maxPages)
 	if errors.Is(err, ErrUnsupportedPlatform) {
 		if found := jsonLDJobs(ctx, careerURL); len(found) > 0 {
 			return found, nil
 		}
-		if platform == "" && firecrawlEnabled() && ctx.Value(noFirecrawlKey{}) == nil {
-			found, fcErr := firecrawlJobs(ctx, careerURL)
-			if fcErr == nil {
-				return found, nil
-			}
-			if ctx.Err() != nil { // still being read: not proof the site is unreadable
-				return nil, fcErr
-			}
+	}
+	// ErrRateLimited comes from a platform we can read, so it's worth waiting for instead.
+	if err != nil && !errors.Is(err, ErrRateLimited) && platform == "" && ctx.Err() == nil && firecrawlEnabled() && !isBackground(ctx) {
+		found, fcErr := firecrawlJobs(ctx, careerURL)
+		if fcErr == nil {
+			return found, nil
+		}
+		if ctx.Err() != nil { // still being read: not proof the site is unreadable
+			return nil, fcErr
 		}
 	}
 	return jobs, err
