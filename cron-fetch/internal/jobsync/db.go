@@ -76,12 +76,14 @@ func scanOwnedCompany(row rowScanner) (ownedCompany, error) {
 
 // hasSeenJobs reports whether any job has ever been recorded for a company,
 // which distinguishes its first sync (record a baseline) from later ones
-// (notify about anything new).
-func hasSeenJobs(ctx context.Context, pool *pgxpool.Pool, companyID string) (bool, error) {
-	const query = `SELECT EXISTS(SELECT 1 FROM jobs WHERE company_id = $1)`
+// (notify about anything new). Jobs read by Firecrawl and by other readers
+// count separately: their IDs differ, so when a company switches between them
+// every job looks new and needs a fresh baseline.
+func hasSeenJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, fromFirecrawl bool) (bool, error) {
+	const query = `SELECT EXISTS(SELECT 1 FROM jobs WHERE company_id = $1 AND starts_with(external_id, $2) = $3)`
 
 	var exists bool
-	err := pool.QueryRow(ctx, query, companyID).Scan(&exists)
+	err := pool.QueryRow(ctx, query, companyID, fetcher.FirecrawlIDPrefix, fromFirecrawl).Scan(&exists)
 	return exists, err
 }
 

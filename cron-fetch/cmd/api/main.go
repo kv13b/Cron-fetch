@@ -12,6 +12,7 @@ import (
 
 	"github.com/kv13b/Crontfetch/internal/config"
 	"github.com/kv13b/Crontfetch/internal/db"
+	"github.com/kv13b/Crontfetch/internal/fetcher"
 	"github.com/kv13b/Crontfetch/internal/geo"
 	"github.com/kv13b/Crontfetch/internal/handlers"
 	"github.com/kv13b/Crontfetch/internal/jobsync"
@@ -41,6 +42,8 @@ func main() {
 
 	// Before the job sync starts, so its first run already uses the recipes.
 	platforms.Start(ctx, pool, 5*time.Minute)
+	fetcher.SetFirecrawl(cfg.FirecrawlAPIKey, cfg.FirecrawlBaseURL, cfg.FirecrawlMinInterval)
+	slog.Info("firecrawl fallback", "enabled", cfg.FirecrawlAPIKey != "", "min_interval", cfg.FirecrawlMinInterval)
 
 	if cfg.TelegramBotToken == "" {
 		slog.Warn("jobsync and telegram bot: disabled, TELEGRAM_BOT_TOKEN not set")

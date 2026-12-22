@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,6 +25,9 @@ const (
 	maxFirecrawlText     = 300  // runes, title and location
 	maxFirecrawlURL      = 2048 // bytes; longer links are dropped
 	maxServerMessage     = 200  // runes
+
+	// FirecrawlIDPrefix starts the ID of every job read by Firecrawl.
+	FirecrawlIDPrefix = "fc:"
 )
 
 func truncateRunes(s string, n int) string {
@@ -50,11 +55,21 @@ var firecrawl struct {
 	key         string
 	base        string // server root, no trailing slash or /v2
 	minInterval time.Duration
+	reads       map[string]*firecrawlRead // by normalized career URL
+}
+
+// firecrawlRead is one paid read of a career page. jobs and err may only be
+// read once done is closed.
+type firecrawlRead struct {
+	started time.Time
+	done    chan struct{}
+	jobs    []Job
+	err     error
 }
 
 // SetFirecrawl stores the Firecrawl settings. An empty key disables it. baseURL
 // is the server root; blanks, a trailing "/" and a trailing "/v2" are dropped.
-// minInterval is not used yet.
+// A career page is read at most once per minInterval.
 func SetFirecrawl(key, baseURL string, minInterval time.Duration) {
 	base := strings.TrimSpace(baseURL)
 	base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/v2")
@@ -65,12 +80,68 @@ func SetFirecrawl(key, baseURL string, minInterval time.Duration) {
 	firecrawl.Lock()
 	defer firecrawl.Unlock()
 	firecrawl.key, firecrawl.base, firecrawl.minInterval = strings.TrimSpace(key), base, minInterval
+	firecrawl.reads = map[string]*firecrawlRead{}
 }
 
 func firecrawlEnabled() bool {
 	firecrawl.RLock()
 	defer firecrawl.RUnlock()
 	return firecrawl.key != ""
+}
+
+// firecrawlJobs returns the page's jobs from Firecrawl, reusing a read younger
+// than minInterval. Failed reads are reused too, since they can cost credits.
+// The read outlives ctx, so a caller that gives up doesn't waste it.
+//
+// shortcut: in memory, so a restart reads every page again; keep reads in the database if restarts use too many credits.
+func firecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
+	key, ok := normalizeJobURL(careerURL)
+	if !ok {
+		key = careerURL
+	}
+
+	firecrawl.Lock()
+	for k, r := range firecrawl.reads {
+		if time.Since(r.started) >= firecrawl.minInterval {
+			delete(firecrawl.reads, k)
+		}
+	}
+	r := firecrawl.reads[key]
+	if r == nil {
+		r = &firecrawlRead{started: time.Now(), done: make(chan struct{})}
+		firecrawl.reads[key] = r
+		go func() {
+			defer close(r.done)
+			r.jobs, r.err = fetchFirecrawlJobs(context.WithoutCancel(ctx), careerURL)
+			if r.err != nil {
+				slog.Warn("firecrawl: reading career page", "error", r.err, "career_url", careerURL)
+			} else {
+				slog.Info("firecrawl: read career page", "career_url", careerURL, "jobs", len(r.jobs))
+			}
+		}()
+	}
+	firecrawl.Unlock()
+
+	select {
+	case <-r.done:
+		return slices.Clone(r.jobs), r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type noFirecrawlKey struct{}
+
+// WithoutFirecrawl returns a context whose FetchJobs calls never use
+// Firecrawl, for automatic work that shouldn't spend credits.
+func WithoutFirecrawl(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noFirecrawlKey{}, true)
+}
+
+// FromFirecrawl reports whether jobs were read by Firecrawl, whose job IDs
+// never match the ones other readers give the same jobs.
+func FromFirecrawl(jobs []Job) bool {
+	return len(jobs) > 0 && strings.HasPrefix(jobs[0].ID, FirecrawlIDPrefix)
 }
 
 // trackingParams are query keys that never identify a job; utm_* is matched by prefix.
@@ -127,7 +198,7 @@ func firecrawlJobID(rawURL string) string {
 		norm = strings.TrimSpace(rawURL)
 	}
 	sum := sha256.Sum256([]byte(norm))
-	return "fc:" + hex.EncodeToString(sum[:])
+	return FirecrawlIDPrefix + hex.EncodeToString(sum[:])
 }
 
 const firecrawlPrompt = "List every open job on this page with its title, location and the link to its own posting. Use null when unknown. Do not invent anything."

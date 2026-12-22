@@ -144,6 +144,23 @@ Personio, Jobvite) are *recognised* by their markers
 but not yet fetchable — the API reports which one by name instead of a
 generic failure.
 
+### Firecrawl fallback (optional)
+With `FIRECRAWL_API_KEY` set, a career page on no supported platform and
+without `JobPosting` data is read by [Firecrawl](https://firecrawl.dev), an
+outside service that receives the career URL and picks out the jobs with AI.
+
+- Each career page is read at most once per `FIRECRAWL_MIN_INTERVAL_HOURS`
+  (default 6), shared by every user tracking it. Failed reads count too.
+  Reads are kept in memory, so a restart starts over.
+- It runs only when a user adds a company, opens its jobs or presses Sync now.
+  The background sync skips it to save credits, so companies only Firecrawl can
+  read get no automatic alerts.
+- A company with a saved platform never uses it.
+- It reads one page, up to 500 jobs, with no experience details. Jobs without
+  their own link are skipped.
+- When a company switches between Firecrawl and another reader, the next sync
+  records a silent baseline, because the job IDs differ.
+
 ### Platforms stored in the database (in progress)
 Job systems are moving from one Go reader each to "recipes" stored in the
 `job_platforms` table, and career sites we can't read will be recorded there

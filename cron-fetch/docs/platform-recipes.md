@@ -95,15 +95,16 @@ also ends it; with one, a short page doesn't, because Oracle sometimes returns
 ## How it will work
 
 1. **A user adds a company we can't read** (or changes a company's career
-   URL to one). The generic readers (JSON-LD) are tried first. If they find
-   nothing, the server records the site in `job_platforms` as `waiting`: the
+   URL to one). The generic readers (JSON-LD, then Firecrawl if it's
+   configured) are tried first. If they find nothing, the server records the site in `job_platforms` as `waiting`: the
    vendor name if it recognised one (such as `oracle`), otherwise the site's
    host without `www.` (such as `careers.acme.com`). If the row exists, it adds
    1 to `request_count`; the first `example_url` is kept. The user's warning
    says the site has been noted. This happens in `checkReadable` in
    `internal/handlers/company.go`.
 
-   Not recorded: sites that are only slow or down (they may work later),
+   Not recorded: sites a generic reader can read, sites that are only slow
+   or down or that Firecrawl is still reading (they may work later),
    known systems where just the company's ID couldn't be found, and
    companies saved before this existed, until their career URL is saved
    again.

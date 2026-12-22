@@ -29,6 +29,11 @@ for an overview of what it does and its current limitations.
    a warning) and everything else still works. Each user connects their own
    Telegram chat from the Notifications page, and alerts go only to them. `FETCH_INTERVAL_HOURS` defaults
    to `1` if omitted; decimals are allowed (e.g. `0.5` for every 30 minutes).
+
+   Optional: `FIRECRAWL_API_KEY` turns on the paid Firecrawl fallback for
+   career sites nothing else can read. `FIRECRAWL_MIN_INTERVAL_HOURS` (default
+   `6`) is the least time between two reads of the same page, and
+   `FIRECRAWL_BASE_URL` is only for a self-hosted Firecrawl.
 3. Install Go dependencies:
    ```
    go mod download
@@ -190,7 +195,7 @@ Currently deployed as: **Render** (the app, via the `Dockerfile`) + **Neon**
   - **Environment variables:** set `DATABASE_URL` (the Neon string),
     `JWT_SECRET` (a real random value — as one line, with nothing else in
     the field), `TELEGRAM_BOT_TOKEN`, and optionally
-    `FETCH_INTERVAL_HOURS`. Render supplies `PORT` itself; the app already
+    `FETCH_INTERVAL_HOURS` and `FIRECRAWL_API_KEY`. Render supplies `PORT` itself; the app already
     reads it.
 - **Keep-alive:** Render's free tier sleeps the app after 15 minutes idle,
   which would also pause the background job-sync loop.

@@ -103,12 +103,23 @@ func DetectPlatform(careerURL string) (platform, board string) {
 // platform and board are what was saved for the company (see Detect); when
 // no platform is saved, it is detected now. If nothing is recognised, the
 // page is tried as TalentBrew, then for embedded JobPosting data (see
-// jsonLDJobs); only if both find nothing is ErrUnsupportedPlatform returned.
+// jsonLDJobs), then by Firecrawl if it's configured; only if all find nothing
+// is ErrUnsupportedPlatform returned. Firecrawl costs credits, so a company
+// with a saved platform never uses it.
 func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
 	jobs, err := fetchPlatformJobs(ctx, careerURL, platform, board, maxPages)
 	if errors.Is(err, ErrUnsupportedPlatform) {
 		if found := jsonLDJobs(ctx, careerURL); len(found) > 0 {
 			return found, nil
+		}
+		if platform == "" && firecrawlEnabled() && ctx.Value(noFirecrawlKey{}) == nil {
+			found, fcErr := firecrawlJobs(ctx, careerURL)
+			if fcErr == nil {
+				return found, nil
+			}
+			if ctx.Err() != nil { // still being read: not proof the site is unreadable
+				return nil, fcErr
+			}
 		}
 	}
 	return jobs, err

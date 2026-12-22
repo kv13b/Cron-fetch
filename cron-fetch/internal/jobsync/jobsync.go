@@ -21,8 +21,10 @@ const maxPagesPerFetch = 100
 // SyncAll checks every tracked company whose owner has connected Telegram
 // for new matching jobs, and alerts each owner in their own chat. It logs
 // and continues past a single company's failure, so one broken career site
-// doesn't stop the rest.
+// doesn't stop the rest. Firecrawl is left out to save credits, so companies
+// only it can read are synced by Sync now alone.
 func SyncAll(ctx context.Context, pool *pgxpool.Pool, botToken string) {
+	ctx = fetcher.WithoutFirecrawl(ctx)
 	companies, err := listConnectedCompanies(ctx, pool)
 	if err != nil {
 		slog.Error("jobsync: listing companies", "error", err)
@@ -66,7 +68,7 @@ func SyncCompany(ctx context.Context, pool *pgxpool.Pool, botToken, chatID strin
 	// at once, since they aren't newly posted, just newly tracked. Every job
 	// is recorded, not just matches, so a company whose filters match nothing
 	// today still has a baseline and its first real match is alerted.
-	seenBefore, err := hasSeenJobs(ctx, pool, c.ID)
+	seenBefore, err := hasSeenJobs(ctx, pool, c.ID, fetcher.FromFirecrawl(jobs))
 	if err != nil {
 		return 0, fmt.Errorf("checking sync history: %w", err)
 	}
