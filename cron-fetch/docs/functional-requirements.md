@@ -150,8 +150,10 @@ without `JobPosting` data, or one that blocks us, is read by [Firecrawl](https:/
 outside service that receives the career URL and picks out the jobs with AI.
 
 - Each career page is read at most once per `FIRECRAWL_MIN_INTERVAL_HOURS`
-  (default 6), shared by every user tracking it. Failed reads count too.
-  Reads are kept in memory, so a restart starts over.
+  (default 6), shared by every user tracking it. Reads that
+  find no jobs count too. They're saved in `firecrawl_reads` (migration 015),
+  so a restart doesn't pay again. Other failures, such as a network error, are
+  remembered only until a restart.
 - It runs only when a user adds a company, opens its jobs or presses Sync now.
   The background sync skips it to save credits, so companies only Firecrawl can
   read get no automatic alerts.

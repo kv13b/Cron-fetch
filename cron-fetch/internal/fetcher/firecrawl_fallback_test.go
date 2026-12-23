@@ -48,6 +48,60 @@ func TestFetchJobs_FirecrawlOncePerInterval(t *testing.T) {
 	}
 }
 
+// memStore is a FirecrawlStore that outlives SetFirecrawl, as the database outlives a restart.
+type memStore struct {
+	jobs   []Job
+	readAt time.Time
+}
+
+func (m *memStore) Load(context.Context, string) ([]Job, time.Time, error) {
+	return m.jobs, m.readAt, nil
+}
+
+func (m *memStore) Save(_ context.Context, _ string, jobs []Job) error {
+	m.jobs, m.readAt = jobs, time.Now()
+	return nil
+}
+
+func TestFirecrawlStore(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		status     int
+		wantJobs   int
+		wantCalls  int32
+	}{
+		{"jobs are kept", fcOneJob, 200, 1, 1},
+		{"no jobs is kept", fcWrap(`[]`), 200, 0, 1},
+		{"other failures are not", `{"error":"payment required"}`, 402, 0, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			url, calls := fcFallback(t, tt.status, tt.body, time.Hour, nil)
+			store := &memStore{}
+			SetFirecrawlStore(store)
+			t.Cleanup(func() { SetFirecrawlStore(nil) })
+			read := func() {
+				t.Helper()
+				jobs, err := firecrawlJobs(context.Background(), url)
+				if len(jobs) != tt.wantJobs || (err == nil) != (tt.wantJobs > 0) {
+					t.Fatalf("jobs=%+v err=%v", jobs, err)
+				}
+				SetFirecrawl(fcKey, firecrawl.base, time.Hour) // as a restart: forgets reads in memory
+			}
+			read()
+			read()
+			if n := calls.Load(); n != tt.wantCalls {
+				t.Errorf("firecrawl calls = %d, want %d", n, tt.wantCalls)
+			}
+
+			store.readAt = time.Now().Add(-2 * time.Hour)
+			read()
+			if n := calls.Load(); n != tt.wantCalls+1 {
+				t.Errorf("after the interval: firecrawl calls = %d, want %d", n, tt.wantCalls+1)
+			}
+		})
+	}
+}
+
 func TestFetchJobs_FirecrawlReadsAgainAfterInterval(t *testing.T) {
 	url, calls := fcFallback(t, 200, fcOneJob, time.Nanosecond, nil)
 	for range 2 {

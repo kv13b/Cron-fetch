@@ -43,6 +43,7 @@ func main() {
 	// Before the job sync starts, so its first run already uses the recipes.
 	platforms.Start(ctx, pool, 5*time.Minute)
 	fetcher.SetFirecrawl(cfg.FirecrawlAPIKey, cfg.FirecrawlBaseURL, cfg.FirecrawlMinInterval)
+	fetcher.SetFirecrawlStore(platforms.FirecrawlReads{Pool: pool})
 	slog.Info("firecrawl fallback", "enabled", cfg.FirecrawlAPIKey != "", "min_interval", cfg.FirecrawlMinInterval)
 
 	if cfg.TelegramBotToken == "" {

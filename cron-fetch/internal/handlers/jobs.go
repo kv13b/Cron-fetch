@@ -68,7 +68,7 @@ func CompanyJobs(pool *pgxpool.Pool) http.HandlerFunc {
 				return
 			case errors.Is(err, fetcher.ErrUnsupportedPlatform):
 				slog.Warn("company jobs: unrecognised platform", "career_url", company.CareerURL)
-				writeError(w, http.StatusUnprocessableEntity, "couldn't recognise this career site's platform — supported: "+supportedPlatforms)
+				writeError(w, http.StatusUnprocessableEntity, "couldn't find jobs on this page — edit the company and use the link to the page that lists its jobs, not the careers home page")
 				return
 			case errors.Is(err, fetcher.ErrWorkdaySiteNotFound):
 				writeError(w, http.StatusUnprocessableEntity, "no workday career site found at the saved career_url")

@@ -56,6 +56,23 @@ var firecrawl struct {
 	base        string // server root, no trailing slash or /v2
 	minInterval time.Duration
 	reads       map[string]*firecrawlRead // by normalized career URL
+	store       FirecrawlStore            // nil keeps reads in memory only
+}
+
+var errFirecrawlNoJobs = errors.New("firecrawl found no jobs")
+
+// FirecrawlStore keeps paid reads across restarts. No jobs means Firecrawl
+// found none; a zero time means the page has no saved read.
+type FirecrawlStore interface {
+	Load(ctx context.Context, careerURL string) (jobs []Job, readAt time.Time, err error)
+	Save(ctx context.Context, careerURL string, jobs []Job) error
+}
+
+// SetFirecrawlStore sets where paid reads are kept.
+func SetFirecrawlStore(s FirecrawlStore) {
+	firecrawl.Lock()
+	defer firecrawl.Unlock()
+	firecrawl.store = s
 }
 
 // firecrawlRead is one paid read of a career page. jobs and err may only be
@@ -92,8 +109,6 @@ func firecrawlEnabled() bool {
 // firecrawlJobs returns the page's jobs from Firecrawl, reusing a read younger
 // than minInterval. Failed reads are reused too, since they can cost credits.
 // The read outlives ctx, so a caller that gives up doesn't waste it.
-//
-// shortcut: in memory, so a restart reads every page again; keep reads in the database if restarts use too many credits.
 func firecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 	key, ok := normalizeJobURL(careerURL)
 	if !ok {
@@ -110,9 +125,32 @@ func firecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 	if r == nil {
 		r = &firecrawlRead{started: time.Now(), done: make(chan struct{})}
 		firecrawl.reads[key] = r
+		store, minInterval := firecrawl.store, firecrawl.minInterval
 		go func() {
 			defer close(r.done)
-			r.jobs, r.err = fetchFirecrawlJobs(context.WithoutCancel(ctx), careerURL)
+			ctx := context.WithoutCancel(ctx)
+			if store != nil {
+				jobs, readAt, err := store.Load(ctx, key)
+				if err != nil {
+					slog.Warn("firecrawl: loading saved read", "error", err, "career_url", careerURL)
+				} else if time.Since(readAt) < minInterval {
+					firecrawl.Lock()
+					r.started = readAt // expires with the saved read
+					firecrawl.Unlock()
+					if r.jobs = jobs; len(jobs) == 0 {
+						r.err = errFirecrawlNoJobs
+					}
+					slog.Info("firecrawl: using saved read", "career_url", careerURL, "jobs", len(jobs), "read_at", readAt)
+					return
+				}
+			}
+			r.jobs, r.err = fetchFirecrawlJobs(ctx, careerURL)
+			// Other failures aren't saved, so a restart after fixing the cause tries again.
+			if store != nil && (r.err == nil || errors.Is(r.err, errFirecrawlNoJobs)) {
+				if err := store.Save(ctx, key, r.jobs); err != nil {
+					slog.Warn("firecrawl: saving read", "error", err, "career_url", careerURL)
+				}
+			}
 			if r.err != nil {
 				slog.Warn("firecrawl: reading career page", "error", r.err, "career_url", careerURL)
 			} else {
@@ -344,7 +382,7 @@ func fetchFirecrawlJobs(ctx context.Context, careerURL string) ([]Job, error) {
 		}
 	}
 	if len(jobs) == 0 {
-		return nil, errors.New("firecrawl found no jobs")
+		return nil, errFirecrawlNoJobs
 	}
 	return jobs, nil
 }
