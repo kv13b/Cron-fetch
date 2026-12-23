@@ -137,7 +137,7 @@ the same fetch pipeline:
 TalentBrew, Greenhouse, Workday, Lever, Ashby, SmartRecruiters, Workable,
 Recruitee, BeeSite, Spire2Grow (Myntra; other spire2grow sites need the
 workspace ID saved as `board`), Oracle Recruiting Cloud (from its recipe in
-`job_platforms`; needs migration 013).
+`job_platforms`; needs migrations 013 and 014).
 
 A handful of other platforms (Taleo, iCIMS, SuccessFactors, Teamtailor,
 Personio, Jobvite) are *recognised* by their markers

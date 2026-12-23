@@ -195,7 +195,7 @@ func oracleRecipe(t *testing.T, base string) Recipe {
 	}
 	return Recipe{
 		Name:           "oracle",
-		URLPattern:     `https://(?P<host>[A-Za-z0-9.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/[A-Za-z-]+/sites/(?P<site>[A-Za-z0-9_]+)`,
+		URLPattern:     `https://(?P<host>[A-Za-z0-9.-]+\.oraclecloud\.com)(?::443)?/(?:hcmUI/CandidateExperience/[A-Za-z-]+/sites/|hcmRestApi/CandidateExperience/siteFavicon/[A-Za-z0-9.-]+\?siteNumber=)(?P<site>[A-Za-z0-9_]+)`,
 		Method:         "GET",
 		URLTemplate:    base + "/{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site},limit={size},offset={offset}",
 		Paging:         "offset",
@@ -262,6 +262,13 @@ func TestOracleRecipe(t *testing.T) {
 	}
 	if jobs, err := FetchJobs(context.Background(), "https://acme.com/careers", d.Platform, d.Board, 100); err != nil || len(jobs) != 3 {
 		t.Errorf("via linked page: %d jobs, %v", len(jobs), err)
+	}
+
+	// Oracle's site on the company's own domain, as Honeywell has: only the favicon links name it.
+	page = `<link rel="icon" href="https://acme.fa.em2.oraclecloud.com:443/hcmRestApi/CandidateExperience/siteFavicon/favicon-16x16.png?siteNumber=CX_1&size=16x16">`
+	d = scanPage(page)
+	if jobs, err := FetchJobs(context.Background(), "https://careers.acme.com/en/sites/Acme", d.Platform, d.Board, 100); err != nil || len(jobs) != 3 {
+		t.Errorf("own domain: detected %+v, %d jobs, %v", d, len(jobs), err)
 	}
 
 	// Neither the URL nor a board says which Oracle site: report it, don't guess.

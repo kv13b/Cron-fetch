@@ -153,7 +153,8 @@ before everyone gets it.
    Palantir). Their Go readers stay as a fallback until step 5, and their
    detection is still in Go.
 4. ~~Add Oracle as the first system that's only a row.~~ Done.
-   `migrations/013_seed_oracle_recipe.sql` adds it; the only code changes were
+   `migrations/013_seed_oracle_recipe.sql` adds it, and `014` recognises Oracle
+   sites on a company's own domain, such as Honeywell's; the only code changes were
    generic (values from the career URL, recognising systems by
    `url_pattern`). A live read of Oracle's own career site got 3,281 of its
    3,283 jobs in about 80 seconds (33 pages, read one after another).
