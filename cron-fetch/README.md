@@ -88,6 +88,7 @@ docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations
 docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/013_seed_oracle_recipe.sql
 docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/014_oracle_custom_domains.sql
 docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/015_create_firecrawl_reads_table.sql
+docker exec -i cron-fetch-postgres-1 psql -U cronfetch -d cronfetch < migrations/016_saved_jobs.sql
 ```
 
 When adding a schema change, create a new numbered file rather than editing
@@ -152,6 +153,10 @@ afterward.
 ```
 go test ./...
 ```
+
+Tests that need a database are skipped unless you point them at a migrated
+one with `HANDLERS_TEST_DATABASE_URL` and `PLATFORMS_TEST_DATABASE_URL`. They
+delete what they add.
 
 Some tests (marked "Live" in their names, e.g. in `internal/fetcher`) call
 real career sites and, for Telegram, can send a real message if

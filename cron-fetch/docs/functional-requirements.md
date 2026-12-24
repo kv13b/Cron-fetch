@@ -80,8 +80,11 @@ Partially updates a company — only the fields present in the body change.
   `career_url` collides with another company this user already tracks.
 
 ### `GET /companies/{id}/jobs`
-Fetches the company's current job listings live and returns only the ones
-matching its saved `roles`/`locations` filters.
+Returns the company's open jobs that match its saved filters: the ones saved by
+the last sync if that finished in the last 24 hours, otherwise read live from the
+career site. `?refresh=true` always reads live; if that fails, the saved jobs are
+returned with a warning. A live read isn't saved, because the sync would then
+never alert about its new jobs.
 
 - **Response (200):**
   ```json
@@ -89,6 +92,7 @@ matching its saved `roles`/`locations` filters.
     "company": "Cloudflare",
     "total_scanned": 395,
     "total_matched": 38,
+    "updated_at": "2026-12-24T06:58:53Z",
     "warnings": ["experience filters are saved but not applied yet: ..."],
     "jobs": [{"id": "...", "title": "...", "location": "...", "url": "..."}]
   }
@@ -165,8 +169,8 @@ outside service that receives the career URL and picks out the jobs with AI.
 
 ### Workday rate limits
 Workday blocks an address for about a minute after a burst of requests (about
-9 pages of 20 jobs). Opening such a company's jobs shows what was read, with a
-warning. The background sync waits and reads the whole list, which takes a few
+9 pages of 20 jobs). Reading such a company live shows its saved jobs, or what
+was read if there are none, with a warning. The background sync waits and reads the whole list, which takes a few
 minutes for a big site. A partial list is never recorded, so Sync now reports
 a failure for these companies and leaves them to the background sync.
 
@@ -192,8 +196,15 @@ across all users:
    backlog of matches would immediately flood Telegram.
 4. **Every sync after that:** sends a Telegram message for each job that
    wasn't recorded before, then records it.
-5. Every job seen again has its `last_seen_at` refreshed (and `closed_at`
-   cleared). Nothing sets `closed_at` yet.
+5. Every job seen again has its details and `last_seen_at` refreshed (and
+   `closed_at` cleared). Jobs no longer listed get `closed_at` set, which hides
+   them from the Jobs page. They aren't deleted, so one that comes back isn't
+   alerted again.
+6. `companies.jobs_synced_at` records when this last finished. Only a complete
+   read is saved, all in one transaction.
+
+Changing a company's `career_url` deletes its saved jobs, so the next sync
+records a new silent baseline for the new link.
 
 Notifications are per user: each company's alerts go to the Telegram chat
 its owner connected (`users.telegram_chat_id`, set when they tap Start on a

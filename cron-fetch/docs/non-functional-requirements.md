@@ -128,8 +128,5 @@ For the full list of endpoints and exactly what each does, see
   range.
 - `/nearby` searches only the caller's own tracked companies; there is no
   shared company directory yet.
-- `jobs.closed_at` exists but is never set: the sync only sees jobs that
-  pass the company's filter, so it can't tell "closed" from "no longer
-  matching".
 - Several career platforms are recognised but not fetchable (see
   functional-requirements.md).

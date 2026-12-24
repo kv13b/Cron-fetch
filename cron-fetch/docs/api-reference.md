@@ -355,10 +355,16 @@ Auth: required. Stops tracking the company.
 
 ## `GET /companies/{id}/jobs`
 
-Auth: required. Live-fetches the company's current listings and returns
-only the ones matching its saved filters. **Can take several seconds** —
-TalentBrew and Workday companies especially (observed 8–17s); build the
-frontend to show a loading state, not expect an instant response.
+Auth: required. Returns the company's open jobs that match its saved filters.
+
+- **Quick** when the background sync read the whole career site in the last 24
+  hours: the jobs it saved are returned.
+- **Slow (up to about 30 seconds)** otherwise, or with `?refresh=true`: the career
+  site is read live, so show a loading state. If it can't be read and there are
+  saved jobs, those are returned with a `warnings` entry instead of an error.
+
+A live read isn't saved, so the next request without `refresh` returns the last
+sync's jobs again.
 
 **Success — `200`**
 ```json
@@ -366,14 +372,19 @@ frontend to show a loading state, not expect an instant response.
   "company": "Linear",
   "total_scanned": 30,
   "total_matched": 9,
+  "updated_at": "2026-12-24T06:58:53Z",
   "warnings": [
     "experience filters are applied on a best-effort basis: a job whose listing doesn't clearly state a required range is included rather than excluded"
   ],
   "jobs": [ { "...Job..." } ]
 }
 ```
-- `warnings` is omitted entirely when there's nothing to say (no experience
-  filter set). When present, possible strings are:
+- `updated_at` is when the career site was read. It's `null` for jobs read by
+  Firecrawl on request, which may be a few hours old.
+- `warnings` is omitted entirely when there's nothing to say. When present,
+  possible strings are:
+  - `"we couldn't read the career site just now, so these are the jobs from the last sync"`
+  - `"this career site limits how much we can read at once, so only the first <n> of its <total> jobs were checked"`
   - `"experience filters are applied on a best-effort basis: ..."` — filter
     is active; platform supports reading experience from descriptions
     (Greenhouse, Lever, Ashby, Workable, Recruitee).
