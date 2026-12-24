@@ -14,9 +14,15 @@ export interface CompanyJobs {
   total_scanned: number
   total_matched: number
   warnings?: string[]
+  // When the career site was read; null if that isn't known.
+  updated_at: string | null
   jobs: Job[]
 }
 
-// Scrapes the career site live, so it can take 10+ seconds for big sites.
-export const fetchCompanyJobs = (token: string | null, companyId: string) =>
-  request<CompanyJobs>(`/companies/${encodeURIComponent(companyId)}/jobs`, { token })
+// Quick when the last sync's jobs are recent. Otherwise, or with refresh, the
+// career site is read live, which can take 10+ seconds for big sites.
+export const fetchCompanyJobs = (token: string | null, companyId: string, refresh = false) =>
+  request<CompanyJobs>(
+    `/companies/${encodeURIComponent(companyId)}/jobs${refresh ? '?refresh=true' : ''}`,
+    { token },
+  )

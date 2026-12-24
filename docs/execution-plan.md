@@ -377,7 +377,7 @@ run and check.
 - [ ] `users.role` column (default `user`).
 - [ ] `profiles` table and `GET/PUT /profile`.
 - [ ] `companies` coordinate columns and office address field.
-- [ ] `jobs.last_seen_at` / `closed_at`, set by the existing sync.
+- [x] `jobs.last_seen_at` / `closed_at`, set by the existing sync.
 - [ ] Tests: CORS, profile validation (at least one field set).
 - Size: M
 

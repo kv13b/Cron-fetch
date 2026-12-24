@@ -64,7 +64,7 @@ Karnataka import.
 | `internal/handlers/location.go` | The three location routes below. |
 | `internal/fetcher/careerpage.go` | `FindCareerPage`: the company's website plus name-based board lookups on six platforms; boards must have jobs, and name-reporting platforms must match the name. |
 | `internal/handlers/careerpage.go` | `GET /career-page`. |
-| `internal/jobsync/db.go` | A sync refreshes `last_seen_at` (and clears `closed_at`) on jobs it sees again. |
+| `internal/jobsync/db.go` | A sync refreshes `last_seen_at` (and clears `closed_at`) on jobs it sees again, and sets `closed_at` on the rest. |
 
 Routes (all need the JWT):
 
@@ -143,8 +143,6 @@ zlib instead of a C one; the API build is unaffected.
   it has no career pages, so it can't be checked for jobs yet.
 - **Go Online** is still UI only. Next: `presence` table, matching, Web Push
   (also free, with VAPID keys).
-- `closed_at` is never set yet. The sync only sees jobs that pass the
-  filter, so it can't tell "closed" from "no longer matching".
 
 ## How to try it
 
