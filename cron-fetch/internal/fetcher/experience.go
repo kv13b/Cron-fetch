@@ -89,6 +89,14 @@ func SupportsExperienceFilter(platform string) bool {
 	return false
 }
 
+// WithSavedExperience returns j with its filterable range worked out again from
+// the displayed one, which is all that's kept of it in the database.
+func (j Job) WithSavedExperience() Job {
+	parsed := parseExperience(j.Experience)
+	j.expMin, j.expMax = parsed.min, parsed.max
+	return j
+}
+
 // withExperience parses description (HTML or plain text) for a stated
 // experience range and returns a copy of j with it attached, if found.
 func (j Job) withExperience(description string) Job {

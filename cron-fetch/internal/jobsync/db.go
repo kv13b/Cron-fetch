@@ -2,6 +2,7 @@ package jobsync
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -87,16 +88,49 @@ func hasSeenJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, from
 	return exists, err
 }
 
-// recordNewJobs saves each job not already recorded for the company and
-// returns just those: the ones genuinely new since the last sync. The
-// company_id+external_id uniqueness constraint is what makes "not already
-// recorded" safe to rely on even if two syncs somehow overlapped.
-func recordNewJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, jobs []fetcher.Job) ([]fetcher.Job, error) {
+// saveJobs makes the company's saved jobs match a complete read of its career
+// site and returns the ones never recorded before: those genuinely new since
+// the last sync. Jobs no longer listed are marked closed, not deleted, so one
+// that comes back isn't taken for new. The company_id+external_id uniqueness
+// constraint is what makes "never recorded" safe to rely on even if two syncs
+// somehow overlapped.
+func saveJobs(ctx context.Context, pool *pgxpool.Pool, companyID, careerURL string, jobs []fetcher.Job) ([]fetcher.Job, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Reading a big site takes minutes: don't save its jobs if the user has
+	// switched the company to another link meanwhile.
+	tag, err := tx.Exec(ctx, `UPDATE companies SET jobs_synced_at = now() WHERE id = $1 AND career_url = $2`, companyID, careerURL)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, errors.New("the company was changed or removed during the sync")
+	}
+
+	newJobs, err := upsertJobs(ctx, tx, companyID, jobs)
+	if err != nil {
+		return nil, err
+	}
+
+	// now() stays the same for the whole transaction, so older means not in jobs.
+	_, err = tx.Exec(ctx, `UPDATE jobs SET closed_at = now() WHERE company_id = $1 AND closed_at IS NULL AND last_seen_at < now()`, companyID)
+	if err != nil {
+		return nil, err
+	}
+	return newJobs, tx.Commit(ctx)
+}
+
+func upsertJobs(ctx context.Context, tx pgx.Tx, companyID string, jobs []fetcher.Job) ([]fetcher.Job, error) {
 	const query = `
-		INSERT INTO jobs (company_id, external_id, title, location, url)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO jobs (company_id, external_id, title, location, url, experience)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (company_id, external_id) DO UPDATE
-			SET last_seen_at = now(), closed_at = NULL
+			SET title = EXCLUDED.title, location = EXCLUDED.location, url = EXCLUDED.url,
+			    experience = EXCLUDED.experience, last_seen_at = now(), closed_at = NULL
 		RETURNING (xmax = 0)
 	`
 
@@ -104,9 +138,9 @@ func recordNewJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, jo
 	// jobs, and the database may be far from the server.
 	batch := &pgx.Batch{}
 	for _, j := range jobs {
-		batch.Queue(query, companyID, j.ID, j.Title, j.Location, j.URL)
+		batch.Queue(query, companyID, j.ID, j.Title, j.Location, j.URL, j.Experience)
 	}
-	results := pool.SendBatch(ctx, batch)
+	results := tx.SendBatch(ctx, batch)
 	defer results.Close()
 
 	var newJobs []fetcher.Job

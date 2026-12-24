@@ -473,11 +473,18 @@ func insertCompany(ctx context.Context, pool *pgxpool.Pool, userID string, f com
 	))
 }
 
-// updateCompany writes every editable column, scoped to the owner.
+// updateCompany writes every editable column, scoped to the owner. A new
+// career_url also drops the saved jobs: they belong to the old link, so they'd
+// be shown for the wrong site and every job on the new one would be alerted.
 func updateCompany(ctx context.Context, pool *pgxpool.Pool, userID, id string, f companyFields) (models.Company, error) {
 	const query = `
+		WITH old_link_jobs AS (
+			DELETE FROM jobs USING companies c
+			WHERE jobs.company_id = c.id AND c.id = $1 AND c.user_id = $2 AND c.career_url <> $4
+		)
 		UPDATE companies
-		SET name = $3, career_url = $4, platform = $5, board = $6,
+		SET jobs_synced_at = CASE WHEN career_url = $4 THEN jobs_synced_at END,
+		    name = $3, career_url = $4, platform = $5, board = $6,
 		    min_experience_years = $7, max_experience_years = $8,
 		    roles = $9, locations = $10, updated_at = now()
 		WHERE id = $1 AND user_id = $2

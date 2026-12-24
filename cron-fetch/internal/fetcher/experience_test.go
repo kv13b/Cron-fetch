@@ -1,6 +1,9 @@
 package fetcher
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestParseExperience(t *testing.T) {
 	tests := []struct {
@@ -50,6 +53,23 @@ func TestParseExperience(t *testing.T) {
 				t.Errorf("display = %q, want %q", got.display, tt.wantDisplay)
 			}
 		})
+	}
+}
+
+func TestWithSavedExperience(t *testing.T) {
+	from, to := 30, 61 // months, as Spire2Grow gives them
+	for _, want := range []Job{
+		Job{}.withExperience("3 to 5 years"),
+		Job{}.withExperience("up to 3 years"),
+		Job{}.withExperience("at least 7 years"),
+		Job{}.withExperience("no range stated"),
+		Job{}.withMonths(&from, &to),
+		Job{}.withMonths(&from, nil),
+		Job{}.withMonths(nil, &to),
+	} {
+		if got := (Job{Experience: want.Experience}).WithSavedExperience(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: range not restored: %+v, want %+v", want.Experience, got, want)
+		}
 	}
 }
 

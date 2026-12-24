@@ -73,7 +73,7 @@ func SyncCompany(ctx context.Context, pool *pgxpool.Pool, botToken, chatID strin
 		return 0, fmt.Errorf("checking sync history: %w", err)
 	}
 
-	recorded, err := recordNewJobs(ctx, pool, c.ID, jobs)
+	recorded, err := saveJobs(ctx, pool, c.ID, c.CareerURL, jobs)
 	if err != nil {
 		return 0, fmt.Errorf("recording jobs: %w", err)
 	}
