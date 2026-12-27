@@ -86,12 +86,13 @@ For the full list of endpoints and exactly what each does, see
 - **JWTs** expire after 24 hours; no refresh-token flow exists (a user
   simply logs in again).
 - **No rate limiting** on any endpoint, including `/signup` and `/login`.
-- **No SSRF protection.** The server fetches whatever URL a user supplies
-  (`career_url`, for BeeSite the `board` API address, and the `website`
-  sent to `GET /career-page`) with no check
-  against internal/private network addresses. This is an accepted gap for a
-  single-user personal tool, but would need fixing (a dialer guard against
-  private IP ranges) before this is exposed to untrusted users.
+- **SSRF protection.** The server opens links users supply (`career_url`, for
+  BeeSite the `board` API address, and the `website` sent to
+  `GET /career-page`), but only connects to public addresses. The check
+  (`internal/fetcher/netguard.go`) runs on the IP address as each connection is
+  made, so it covers redirects and names that point inside. Such links are never
+  passed to Firecrawl. These requests don't use `HTTP_PROXY`, because a proxy
+  would connect without the check.
 - **Secrets** (`JWT_SECRET`, `TELEGRAM_BOT_TOKEN`, `DATABASE_URL`) are read
   from environment variables / `.env`, never committed.
 - **Location privacy.** The user's own position is only sent as query

@@ -400,6 +400,7 @@ sync's jobs again.
 | 404 | `{"error":"company not found"}` | |
 | 422 | `{"error":"this career site uses <platform>, which isn't supported yet — supported: ..."}` | site recognized but not fetchable (e.g. Taleo, iCIMS) |
 | 422 | `{"error":"couldn't find jobs on this page — edit the company and use the link to the page that lists its jobs, not the careers home page"}` | nothing recognized, no `JobPosting` data on the page, and nothing from Firecrawl if configured |
+| 422 | `{"error":"this link leads to a private network address, so we can't open it — edit the company and use its public careers page"}` | the link, or a redirect from it, leads to an address that isn't on the public internet |
 | 422 | `{"error":"no workday career site found at the saved career_url"}` | |
 | 422 | `{"error":"this site's job board name couldn't be worked out — save the company with its platform and board name"}` | |
 | 422 | `{"error":"no job board found with the saved board name"}` | wrong `board` value |

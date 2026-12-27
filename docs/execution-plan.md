@@ -136,7 +136,7 @@ Things that get in the way (must be fixed in the plan):
 | Experience filter not applied | Matching on experience isn't possible yet. | Known gap. Phase 5 option (see §8). |
 | `jobs` table grows without limit | Slower queries over time. | Add pruning of closed jobs. |
 | Sync is serial, single process | Notifications could duplicate if the API is scaled out. | Fine for one user now. Revisit if we scale. |
-| No rate limiting, no SSRF guard | Needed before public use. | Add before any public launch (see §7). |
+| No rate limiting | Needed before public use. | Add before any public launch (see §7). |
 
 ---
 
@@ -345,8 +345,7 @@ Before any public use:
   (localhost is the only exception, for development).
 - **CORS** with an explicit origin list. No `*` with credentials.
 - **Rate limits** on `/login`, `/signup`, `/presence`, and `/nearby`.
-- **SSRF guard** on the career URL fetcher (block private IP ranges). Already
-  listed as a known gap.
+- **SSRF guard** on the career URL fetcher (blocks private IP ranges). Done.
 - **Location consent**: ask once, explain what is stored (latest point only),
   and make Go Offline obvious.
 - **Push subscriptions** are per-user and deleted on logout.
@@ -436,7 +435,8 @@ run and check.
 - Size: M
 
 ### Phase 7 — Hardening
-- [ ] Rate limits, SSRF guard, HTTPS deployment.
+- [x] SSRF guard.
+- [ ] Rate limits, HTTPS deployment.
 - [ ] Pruning of closed jobs.
 - [ ] Retry and transaction handling for notifications.
 - [ ] Update `non-functional-requirements.md`.

@@ -137,8 +137,9 @@ also ends it; with one, a short page doesn't, because Oracle sometimes returns
 
 For now only the admin fills in recipes. A recipe makes the server send
 requests to addresses it names, so a careless or malicious one could point it
-at internal addresses (SSRF). Letting users submit recipes later would need:
-https only, no private or cloud-metadata addresses, a successful test fetch,
+at addresses it shouldn't. Private and cloud-metadata addresses are already
+refused for every request (`netguard.go`). Letting users submit recipes later would need:
+https only, a successful test fetch,
 use only for the submitter's own company until approved, and admin approval
 before everyone gets it.
 
