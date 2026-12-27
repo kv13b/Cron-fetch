@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kv13b/Crontfetch/internal/fetcher"
 )
 
 func TestReadWarning(t *testing.T) {
@@ -46,6 +48,15 @@ func TestReadWarning(t *testing.T) {
 			}
 		})
 	}
+
+	// A private address is refused, and isn't a site to add support for.
+	private := httptest.NewServer(srv.Config.Handler) // new, as open connections aren't checked again
+	defer private.Close()
+	fetcher.AllowPrivateAddresses(false)
+	if got, site := readWarning(context.Background(), companyFields{CareerURL: private.URL + "/jsonld"}); !strings.Contains(got, "private network address") || site != "" {
+		t.Errorf("private address: warning %q, recorded %q", got, site)
+	}
+	fetcher.AllowPrivateAddresses(true)
 
 	// A site that's down may work later, so it isn't flagged or recorded.
 	srv.Close()

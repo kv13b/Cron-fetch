@@ -47,8 +47,9 @@ func serverMessage(s, key string) string {
 }
 
 // firecrawlClient has its own timeout: a scrape can take far longer than the
-// 15s the shared client allows.
-var firecrawlClient = &http.Client{Timeout: 75 * time.Second, Transport: httpClient.Transport}
+// 15s the shared client allows. Its address comes from our own settings, so a
+// self-hosted Firecrawl may be on a private one.
+var firecrawlClient = &http.Client{Timeout: 75 * time.Second}
 
 var firecrawl struct {
 	sync.RWMutex

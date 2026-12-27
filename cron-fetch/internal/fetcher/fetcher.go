@@ -42,8 +42,9 @@ var ErrUnsupportedPlatform = errors.New("career page is not on a supported platf
 const maxConcurrentPages = 8
 
 // httpClient has a timeout, unlike http.DefaultClient, which would let a
-// stalled career site hang our request forever.
-var httpClient = &http.Client{Timeout: 15 * time.Second}
+// stalled career site hang our request forever. It opens links chosen by
+// users, so it only connects to public addresses.
+var httpClient = &http.Client{Timeout: 15 * time.Second, Transport: publicOnlyTransport()}
 
 // FetchTalentBrewJobs scrapes job listings from a career page built on the
 // TalentBrew/Radancy platform (e.g. Palo Alto Networks). careerURL is the

@@ -145,6 +145,8 @@ func readWarning(ctx context.Context, f companyFields) (warning, site string) {
 		return "Saved, but this career site uses " + unsupported.Platform + ", which we can't read yet, so you won't get alerts for it." + noted, unsupported.Platform
 	case errors.Is(err, fetcher.ErrUnsupportedPlatform):
 		return "Saved, but we couldn't find jobs on this page, so you won't get alerts for it." + noted + " Meanwhile, try the link to the page that lists the jobs (for example on Greenhouse, Lever or Workday).", siteHost(f.CareerURL)
+	case errors.Is(err, fetcher.ErrPrivateAddress):
+		return "Saved, but this link leads to a private network address, so we can't open it and you won't get alerts for it. Use the company's public careers page.", ""
 	case errors.Is(err, fetcher.ErrMissingBoard):
 		return "Saved, but we couldn't find jobs on this page, so you won't get alerts for it. Try the link to the page that lists the jobs (for example on Greenhouse, Lever or Workday).", ""
 	}

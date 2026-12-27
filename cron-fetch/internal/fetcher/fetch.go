@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -140,8 +141,7 @@ func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages 
 			return found, nil
 		}
 	}
-	// ErrRateLimited comes from a platform we can read, so it's worth waiting for instead.
-	if err != nil && !errors.Is(err, ErrRateLimited) && platform == "" && ctx.Err() == nil && firecrawlEnabled() && !isBackground(ctx) {
+	if err != nil && firecrawlMayHelp(err) && platform == "" && ctx.Err() == nil && firecrawlEnabled() && !isBackground(ctx) {
 		found, fcErr := firecrawlJobs(ctx, careerURL)
 		if fcErr == nil {
 			return found, nil
@@ -151,6 +151,21 @@ func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages 
 		}
 	}
 	return jobs, err
+}
+
+// firecrawlMayHelp reports whether a page we failed to read is worth paying
+// Firecrawl for.
+func firecrawlMayHelp(err error) bool {
+	var noSuchHost *net.DNSError
+	switch {
+	case errors.Is(err, ErrRateLimited): // from a platform we can read, so worth waiting for instead
+		return false
+	case errors.Is(err, ErrPrivateAddress): // must not be passed on
+		return false
+	case errors.As(err, &noSuchHost): // Firecrawl can't find it either
+		return false
+	}
+	return true
 }
 
 func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
