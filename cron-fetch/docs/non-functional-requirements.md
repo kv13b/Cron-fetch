@@ -41,7 +41,8 @@ For the full list of endpoints and exactly what each does, see
 - **Large tenants are truncated, not paginated fully.** Fetches cap at 100
   pages per company per request. A company with more listings than that
   (observed with NVIDIA's Workday tenant, over 2,000 jobs) will silently
-  miss the excess rather than error.
+  miss the excess rather than error. On Workday this only affects companies
+  without `locations`, as others are read one location at a time.
 - **The background sync serializes**, not runs concurrently: one full pass
   over every tracked company must finish before the timer's next tick is
   honored, so a very large number of tracked companies (or several slow

@@ -133,9 +133,13 @@ the same fetch pipeline:
    board's own registered company name.
 2. **Fetch jobs** from that platform using its native API where one exists,
    or by scraping (TalentBrew).
-3. **Filter** the results by the company's saved `roles` (case-insensitive
-   substring match against the job title) and `locations` (matched against
-   the job's location, with special handling for "Remote").
+3. **Filter** the results by the company's saved `roles` and `locations`:
+   - A role matches a job title that contains it as written, or all its words
+     in any order: "Backend Engineer" finds "Software Engineer (Backend)".
+     Case is ignored, and "full stack"/"fullstack", "back end"/"backend",
+     "front end"/"frontend" and "engr"/"engineer" count as the same.
+   - A location must appear in the job's location. "Remote" may also be in the
+     title. Bangalore, Bengaluru and the misspelling "Banglore" are one city.
 
 ### Supported platforms
 TalentBrew, Greenhouse, Workday, Lever, Ashby, SmartRecruiters, Workable,
@@ -167,12 +171,24 @@ outside service that receives the career URL and picks out the jobs with AI.
 - When a company switches between Firecrawl and another reader, the next sync
   records a silent baseline, because the job IDs differ.
 
-### Workday rate limits
-Workday blocks an address for about a minute after a burst of requests (about
-9 pages of 20 jobs). Reading such a company live shows its saved jobs, or what
-was read if there are none, with a warning. The background sync waits and reads the whole list, which takes a few
-minutes for a big site. A partial list is never recorded, so Sync now reports
-a failure for these companies and leaves them to the background sync.
+### Workday: only the company's locations
+Workday lists at most 2,000 jobs of a career site (Target has over 10,000) and
+blocks an address for about a minute after a burst of requests (about 9 pages
+of 20 jobs, counting all companies on Workday together). So when a company has
+`locations`, only the jobs in them are read, using the career site's own
+location filters.
+
+- Its saved jobs are therefore only those in its locations. Changing
+  `locations` deletes them, so the next sync records a new silent baseline.
+- Jobs listed as "2 Locations", or marked remote apart from their location, are
+  shown with the matching place added.
+- Without `locations`, or on a site without location filters, the whole list is
+  read.
+
+If we're blocked midway, a live read shows the saved jobs, or what was read if
+there are none, with a warning. The background sync waits and continues. A
+partial list is never recorded, so Sync now reports a failure for these
+companies and leaves them to the background sync.
 
 ### Platforms stored in the database (in progress)
 Job systems are moving from one Go reader each to "recipes" stored in the

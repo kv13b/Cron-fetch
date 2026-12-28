@@ -286,7 +286,7 @@ just slow or unreachable gives no warning.
 | 400 | `{"error":"name and career_url are required"}` | |
 | 400 | `{"error":"career_url must start with http:// or https://"}` | |
 | 400 | `{"error":"platform must be one of: talentbrew, greenhouse, workday, lever, ashby, smartrecruiters, workable, recruitee, beesite, spire2grow"}` | unknown value sent |
-| 400 | `{"error":"career_url must be a *.myworkdayjobs.com link for workday"}` | |
+| 400 | `{"error":"career_url must be a *.myworkdayjobs.com link for workday"}` | `platform` is `workday`, and neither `board` nor `career_url` is such a link |
 | 400 | `{"error":"platform is required when board is set"}` | |
 | 400 | `{"error":"board must be the BeeSite API address, e.g. https://jobs.api.example.com"}` | |
 | 400 | `{"error":"board is required for <platform> unless career_url is that platform's own job board link"}` | |
@@ -322,7 +322,9 @@ Runs the exact same validation as create (see the table above; all those
 Behavior specific to update:
 - Omitted fields are left unchanged.
 - `roles`/`locations`: sending `[]` clears it; sending the field at all
-  **replaces** the whole list (never merges with the existing one).
+  **replaces** the whole list (never merges with the existing one). On Workday,
+  new `locations` also delete the company's saved jobs, as only jobs in its
+  locations are read.
 - `null` for `min_experience_years`/`max_experience_years` clears that
   bound; omitting the field leaves it as-is.
 - Sending `career_url` without also sending `platform`/`board` re-runs
@@ -384,7 +386,7 @@ sync's jobs again.
 - `warnings` is omitted entirely when there's nothing to say. When present,
   possible strings are:
   - `"we couldn't read the career site just now, so these are the jobs from the last sync"`
-  - `"this career site limits how much we can read at once, so only the first <n> of its <total> jobs were checked"`
+  - `"this career site limits how much we can read at once, so only the first <n> jobs were checked"`
   - `"experience filters are applied on a best-effort basis: ..."` — filter
     is active; platform supports reading experience from descriptions
     (Greenhouse, Lever, Ashby, Workable, Recruitee).
