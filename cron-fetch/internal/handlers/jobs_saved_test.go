@@ -184,4 +184,24 @@ func TestCompanyJobs_Saved(t *testing.T) {
 	if n, _ := saved(); n != 0 {
 		t.Errorf("a sync of the old link saved %d jobs", n)
 	}
+
+	// Where only the company's locations are read, new ones drop the saved jobs.
+	for _, tt := range []struct {
+		platform, location string
+		want               int
+	}{{"workday", "Pune", 0}, {"", "Pune", 0}, {"greenhouse", "Pune", 1}, {"workday", "India", 1}} {
+		if _, err := pool.Exec(ctx, `UPDATE companies SET platform = $2, locations = '{India}', jobs_synced_at = now() WHERE id = $1`, company.ID, tt.platform); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO jobs (company_id, external_id, title, location, url) VALUES ($1, 'x', 'X', '', '') ON CONFLICT DO NOTHING`, company.ID); err != nil {
+			t.Fatal(err)
+		}
+		fields.Platform, fields.Locations = tt.platform, []string{tt.location}
+		if _, err := updateCompany(ctx, pool, userID, company.ID, fields); err != nil {
+			t.Fatal(err)
+		}
+		if n, synced := saved(); n != tt.want || synced != (tt.want == 1) {
+			t.Errorf("%q moved from India to %s: %d saved jobs, synced=%v; want %d", tt.platform, tt.location, n, synced, tt.want)
+		}
+	}
 }

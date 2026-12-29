@@ -1,12 +1,16 @@
 package fetcher
 
-import "strings"
+import (
+	"slices"
+	"strings"
+	"unicode"
+)
 
 // FilterJobs keeps the jobs that match ANY of the roles AND ANY of the
 // locations AND the experience range. An empty list, or a nil pair of
 // experience bounds, means "no constraint" for that dimension.
 //
-// Roles are matched as case-insensitive substrings of the job title.
+// Roles are matched against the job title (see matchesRole).
 // Locations are matched against the job's location (see matchesLocation).
 // Experience is matched against what parseExperience found in the job's
 // description, if the platform provided one — see matchesExperience.
@@ -50,13 +54,45 @@ func matchesAnyRole(j Job, roles []string) bool {
 	if len(roles) == 0 {
 		return true
 	}
-	title := strings.ToLower(j.Title)
 	for _, role := range roles {
-		if strings.Contains(title, strings.ToLower(role)) {
+		if matchesRole(j.Title, role) {
 			return true
 		}
 	}
 	return false
+}
+
+// matchesRole reports whether the title contains the role as written, or all
+// its words in any order: "Backend Engineer" matches "Software Engineer
+// (Backend)". Those must be whole words (or plurals), so that "AI Engineer"
+// doesn't match "Maintenance Engineer".
+func matchesRole(title, role string) bool {
+	if strings.Contains(strings.ToLower(title), strings.ToLower(role)) {
+		return true
+	}
+	titleWords, roleWords := words(title), words(role)
+	for _, w := range roleWords {
+		if !slices.Contains(titleWords, w) && !slices.Contains(titleWords, w+"s") {
+			return false
+		}
+	}
+	return len(roleWords) > 0
+}
+
+// sameWords writes job title words that have several spellings in one way.
+var sameWords = strings.NewReplacer(
+	" full stack ", " fullstack ",
+	" back end ", " backend ",
+	" front end ", " frontend ",
+	" engr ", " engineer ",
+)
+
+// words splits a title into lower-case words. "+" and "#" are kept for C++ and C#.
+func words(s string) []string {
+	split := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' && r != '#'
+	})
+	return strings.Fields(sameWords.Replace(" " + strings.Join(split, " ") + " "))
 }
 
 func matchesAnyLocation(j Job, locations []string) bool {
@@ -71,6 +107,9 @@ func matchesAnyLocation(j Job, locations []string) bool {
 	return false
 }
 
+// sameCity writes Bangalore's other name, and a common misspelling, one way.
+var sameCity = strings.NewReplacer("bengaluru", "bangalore", "banglore", "bangalore")
+
 // matchesLocation splits a filter like "Bangalore, India" into its
 // comma-separated parts and requires every part to appear in the job's
 // location. Whole-string matching would miss "Bangalore, Karnātaka, India",
@@ -78,11 +117,11 @@ func matchesAnyLocation(j Job, locations []string) bool {
 // appears in the title, since remote roles often aren't tagged in the
 // location field.
 func matchesLocation(j Job, filter string) bool {
-	location := strings.ToLower(j.Location)
+	location := sameCity.Replace(strings.ToLower(j.Location))
 	title := strings.ToLower(j.Title)
 
 	hasPart := false
-	for _, part := range strings.Split(strings.ToLower(filter), ",") {
+	for _, part := range strings.Split(sameCity.Replace(strings.ToLower(filter)), ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue

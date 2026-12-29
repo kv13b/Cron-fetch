@@ -58,7 +58,7 @@ func SyncCompanyByID(ctx context.Context, pool *pgxpool.Pool, botToken, companyI
 // notifies about them. It returns how many jobs were new; a first sync
 // records a silent baseline and returns 0.
 func SyncCompany(ctx context.Context, pool *pgxpool.Pool, botToken, chatID string, c models.Company) (int, error) {
-	jobs, err := fetcher.FetchJobs(ctx, c.CareerURL, c.Platform, c.Board, maxPagesPerFetch)
+	jobs, err := fetcher.FetchJobs(ctx, c.CareerURL, c.Platform, c.Board, maxPagesPerFetch, c.Locations...)
 	if err != nil {
 		return 0, fmt.Errorf("fetching jobs: %w", err)
 	}
@@ -66,14 +66,14 @@ func SyncCompany(ctx context.Context, pool *pgxpool.Pool, botToken, chatID strin
 	// A company with no rows yet is being synced for the first time: record
 	// its current jobs as a baseline instead of notifying about all of them
 	// at once, since they aren't newly posted, just newly tracked. Every job
-	// is recorded, not just matches, so a company whose filters match nothing
-	// today still has a baseline and its first real match is alerted.
+	// read is recorded, not just matches, so a company whose filters match
+	// nothing today still has a baseline and its first real match is alerted.
 	seenBefore, err := hasSeenJobs(ctx, pool, c.ID, fetcher.FromFirecrawl(jobs))
 	if err != nil {
 		return 0, fmt.Errorf("checking sync history: %w", err)
 	}
 
-	recorded, err := saveJobs(ctx, pool, c.ID, c.CareerURL, jobs)
+	recorded, err := saveJobs(ctx, pool, c, jobs)
 	if err != nil {
 		return 0, fmt.Errorf("recording jobs: %w", err)
 	}

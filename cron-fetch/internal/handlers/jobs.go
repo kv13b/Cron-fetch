@@ -75,7 +75,7 @@ func CompanyJobs(pool *pgxpool.Pool) http.HandlerFunc {
 		updatedAt := syncedAt
 		var siteWarning string
 		if !recent || r.URL.Query().Get("refresh") == "true" {
-			live, err := fetcher.FetchJobs(r.Context(), company.CareerURL, company.Platform, company.Board, maxPagesPerFetch)
+			live, err := fetcher.FetchJobs(r.Context(), company.CareerURL, company.Platform, company.Board, maxPagesPerFetch, company.Locations...)
 			var partial *fetcher.PartialError
 			switch {
 			case err == nil:
@@ -87,7 +87,7 @@ func CompanyJobs(pool *pgxpool.Pool) http.HandlerFunc {
 			case errors.As(err, &partial) && !recent:
 				now := time.Now()
 				jobs, updatedAt = live, &now
-				siteWarning = fmt.Sprintf("this career site limits how much we can read at once, so only the first %d of its %d jobs were checked", partial.Read, partial.Total)
+				siteWarning = fmt.Sprintf("this career site limits how much we can read at once, so only the first %d jobs were checked", partial.Read)
 			case syncedAt != nil:
 				slog.Warn("company jobs: showing saved jobs", "error", err, "company_id", company.ID)
 				siteWarning = "we couldn't read the career site just now, so these are the jobs from the last sync"

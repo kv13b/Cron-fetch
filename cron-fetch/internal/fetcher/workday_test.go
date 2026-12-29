@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -135,7 +136,7 @@ func TestFetchWorkdayJobs_RateLimited(t *testing.T) {
 
 	jobs, err := FetchJobs(context.Background(), link, PlatformWorkday, "", 100)
 	var partial *PartialError
-	if !errors.As(err, &partial) || len(jobs) != 2 || partial.Read != 2 || partial.Total != 60 {
+	if !errors.As(err, &partial) || len(jobs) != 2 || partial.Read != 2 {
 		t.Errorf("jobs=%d err=%v, want 2 jobs and a PartialError", len(jobs), err)
 	}
 
@@ -151,9 +152,76 @@ func TestFetchWorkdayJobs_RateLimited(t *testing.T) {
 			t.Errorf("firecrawl calls = %d, want 0 for a rate limit", n)
 		}
 	}()
-	if jobs, err = FetchJobs(context.Background(), link, "", "", 100);!errors.Is(err, ErrRateLimited) || errors.As(err, &partial) || len(jobs) != 0 {
+	if jobs, err = FetchJobs(context.Background(), link, "", "", 100); !errors.Is(err, ErrRateLimited) || errors.As(err, &partial) || len(jobs) != 0 {
 		t.Errorf("blocked at once: jobs=%d err=%v, want ErrRateLimited", len(jobs), err)
 	}
+}
+
+// The fake server's filters are shaped like the real ones: grouped as on
+// Target's site, with "remote" separate from the places as on Thomson Reuters'.
+func TestFetchWorkdayJobs_Locations(t *testing.T) {
+	const facets = `[
+		{"facetParameter":"jobFamily","values":[{"descriptor":"Bangalore Hub","id":"family","count":99}]},
+		{"facetParameter":"Location_Country","values":[{"descriptor":"India","id":"in","count":4},{"descriptor":"United States","id":"us","count":9000}]},
+		{"facetParameter":"remoteType","values":[{"descriptor":"Remote","id":"remote","count":1},{"descriptor":"On-Site","id":"onsite","count":9}]},
+		{"facetParameter":"locationMainGroup","values":[
+			{"facetParameter":"locationHierarchy1","values":[{"descriptor":"Headquarters","id":"hq","count":5}]},
+			{"facetParameter":"locations","values":[
+				{"descriptor":"9 Main St, Indianapolis,IN","id":"indy","count":50},
+				{"descriptor":"Bangalore,India","id":"blr1","count":1},
+				{"descriptor":"Manyata Park, Bengaluru 540065","id":"blr2","count":1}]}]}]`
+	job := func(n int, location string) string {
+		return fmt.Sprintf(`{"title":"Job %d","externalPath":"/job/X/J_JR%d","locationsText":%q,"bulletFields":["JR%d"]}`, n, n, location, n)
+	}
+	lists := map[string]string{ // by the filter asked for
+		`{}`:                            job(1, "Texas"),
+		`{"locations":["blr1","blr2"]}`: job(2, "Bangalore,India") + "," + job(3, "2 Locations"),
+		`{"locations":["blr1"]}`:        job(2, "Bangalore,India"),
+		`{"remoteType":["remote"]}`:     job(3, "2 Locations") + "," + job(4, "Ohio"),
+		`{"Location_Country":["in"]}`:   job(5, "Pune"),
+	}
+	requests, withFacets := 0, true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		var req struct{ AppliedFacets json.RawMessage }
+		json.NewDecoder(r.Body).Decode(&req)
+		list, ok := lists[string(req.AppliedFacets)]
+		if !ok {
+			t.Errorf("unexpected filter %s", req.AppliedFacets)
+		}
+		sent := facets
+		if !withFacets {
+			sent = `[]`
+		}
+		fmt.Fprintf(w, `{"total":2,"jobPostings":[%s],"facets":%s}`, list, sent)
+	}))
+	defer srv.Close()
+	old := workdayAPIURL
+	workdayAPIURL = func(workdaySite) string { return srv.URL }
+	t.Cleanup(func() { workdayAPIURL = old })
+
+	check := func(locations []string, want string, wantRequests int) {
+		t.Helper()
+		requests = 0
+		jobs, err := FetchJobs(context.Background(), "https://acme.wd1.myworkdayjobs.com/Careers", PlatformWorkday, "", 100, locations...)
+		var got []string
+		for _, j := range jobs {
+			got = append(got, j.ID+" "+j.Location)
+		}
+		if err != nil || strings.Join(got, " | ") != want || requests != wantRequests {
+			t.Errorf("%q: got %q in %d requests, err %v; want %q in %d", locations, got, requests, err, want, wantRequests)
+		}
+		if matched := FilterJobs(jobs, nil, locations, nil, nil); withFacets && len(matched) != len(jobs) {
+			t.Errorf("%q: only %d of %d jobs match the filter", locations, len(matched), len(jobs))
+		}
+	}
+	check([]string{"Banglore", "Bengaluru", "Remote"}, "JR2 Bangalore,India | JR3 2 Locations; Banglore | JR4 Ohio; Remote", 3)
+	check([]string{"Bangalore, India"}, "JR2 Bangalore,India", 2)
+	check([]string{"India"}, "JR5 Pune; India", 2) // not Indianapolis, and not only Bangalore
+	check([]string{"Mumbai", " , "}, "", 1)
+	check(nil, "JR1 Texas", 1)
+	withFacets = false
+	check([]string{"India"}, "JR1 Texas", 2) // no location filters to use
 }
 
 // Fields as Thomson Reuters sends them.

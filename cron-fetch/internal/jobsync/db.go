@@ -79,9 +79,13 @@ func scanOwnedCompany(row rowScanner) (ownedCompany, error) {
 // which distinguishes its first sync (record a baseline) from later ones
 // (notify about anything new). Jobs read by Firecrawl and by other readers
 // count separately: their IDs differ, so when a company switches between them
-// every job looks new and needs a fresh baseline.
+// every job looks new and needs a fresh baseline. A sync that found no jobs at
+// all counts too, such as one for a city with no openings yet.
 func hasSeenJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, fromFirecrawl bool) (bool, error) {
-	const query = `SELECT EXISTS(SELECT 1 FROM jobs WHERE company_id = $1 AND starts_with(external_id, $2) = $3)`
+	const query = `
+		SELECT EXISTS(SELECT 1 FROM jobs WHERE company_id = $1 AND starts_with(external_id, $2) = $3)
+		    OR EXISTS(SELECT 1 FROM companies c WHERE id = $1 AND jobs_synced_at IS NOT NULL
+		              AND NOT EXISTS(SELECT 1 FROM jobs WHERE company_id = c.id))`
 
 	var exists bool
 	err := pool.QueryRow(ctx, query, companyID, fetcher.FirecrawlIDPrefix, fromFirecrawl).Scan(&exists)
@@ -94,7 +98,7 @@ func hasSeenJobs(ctx context.Context, pool *pgxpool.Pool, companyID string, from
 // that comes back isn't taken for new. The company_id+external_id uniqueness
 // constraint is what makes "never recorded" safe to rely on even if two syncs
 // somehow overlapped.
-func saveJobs(ctx context.Context, pool *pgxpool.Pool, companyID, careerURL string, jobs []fetcher.Job) ([]fetcher.Job, error) {
+func saveJobs(ctx context.Context, pool *pgxpool.Pool, c models.Company, jobs []fetcher.Job) ([]fetcher.Job, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -102,8 +106,8 @@ func saveJobs(ctx context.Context, pool *pgxpool.Pool, companyID, careerURL stri
 	defer tx.Rollback(ctx)
 
 	// Reading a big site takes minutes: don't save its jobs if the user has
-	// switched the company to another link meanwhile.
-	tag, err := tx.Exec(ctx, `UPDATE companies SET jobs_synced_at = now() WHERE id = $1 AND career_url = $2`, companyID, careerURL)
+	// switched the company to another link or other locations meanwhile.
+	tag, err := tx.Exec(ctx, `UPDATE companies SET jobs_synced_at = now() WHERE id = $1 AND career_url = $2 AND locations = $3`, c.ID, c.CareerURL, c.Locations)
 	if err != nil {
 		return nil, err
 	}
@@ -111,13 +115,13 @@ func saveJobs(ctx context.Context, pool *pgxpool.Pool, companyID, careerURL stri
 		return nil, errors.New("the company was changed or removed during the sync")
 	}
 
-	newJobs, err := upsertJobs(ctx, tx, companyID, jobs)
+	newJobs, err := upsertJobs(ctx, tx, c.ID, jobs)
 	if err != nil {
 		return nil, err
 	}
 
 	// now() stays the same for the whole transaction, so older means not in jobs.
-	_, err = tx.Exec(ctx, `UPDATE jobs SET closed_at = now() WHERE company_id = $1 AND closed_at IS NULL AND last_seen_at < now()`, companyID)
+	_, err = tx.Exec(ctx, `UPDATE jobs SET closed_at = now() WHERE company_id = $1 AND closed_at IS NULL AND last_seen_at < now()`, c.ID)
 	if err != nil {
 		return nil, err
 	}

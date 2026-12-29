@@ -178,3 +178,23 @@ func TestValidateCompany_TidiesInput(t *testing.T) {
 		t.Errorf("roles=%#v locations=%#v", f.Roles, f.Locations)
 	}
 }
+
+// Editing filters must work for a company whose own careers page leads to Workday.
+func TestValidateCompany_WorkdayLink(t *testing.T) {
+	const own, workday = "https://corporate.target.com/jobs", "https://target.wd5.myworkdayjobs.com/targetcareers"
+	for _, tt := range []struct {
+		careerURL, board string
+		ok               bool
+	}{
+		{own, workday, true},
+		{workday, "", true},
+		{own, "", false},
+		{own, "https://evil.test/targetcareers", false},
+	} {
+		c := models.Company{Name: "Target", CareerURL: tt.careerURL, Platform: "workday", Board: tt.board}
+		f := applyCompanyPatch(c, parsePatch(t, `{"career_url":"`+tt.careerURL+`","roles":["engineer"]}`))
+		if msg := validateCompany(context.Background(), &f); (msg == "") != tt.ok || f.Board != tt.board {
+			t.Errorf("url=%s board=%q: message %q, board now %q; want ok=%v", tt.careerURL, tt.board, msg, f.Board, tt.ok)
+		}
+	}
+}

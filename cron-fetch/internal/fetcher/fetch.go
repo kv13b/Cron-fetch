@@ -36,10 +36,10 @@ var (
 // PartialError comes with the jobs read before the career site started
 // limiting requests. Such a list is fine to show but not to record: the jobs
 // missing from it would look new next time.
-type PartialError struct{ Read, Total int }
+type PartialError struct{ Read int }
 
 func (e *PartialError) Error() string {
-	return fmt.Sprintf("career site limited requests after %d of %d jobs", e.Read, e.Total)
+	return fmt.Sprintf("career site limited requests after %d jobs", e.Read)
 }
 
 func (e *PartialError) Unwrap() error { return ErrRateLimited }
@@ -133,9 +133,13 @@ func DetectPlatform(careerURL string) (platform, board string) {
 // tried with Firecrawl if it's configured. Firecrawl costs credits, so a
 // company with a saved platform never uses it.
 //
+// locations are the company's location filters. Sites too big to read whole
+// (Workday) use them to list only those jobs; the others return every job, so
+// the result still needs FilterJobs.
+//
 // With a *PartialError, the jobs read so far are returned too.
-func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
-	jobs, err := fetchPlatformJobs(ctx, careerURL, platform, board, maxPages)
+func FetchJobs(ctx context.Context, careerURL, platform, board string, maxPages int, locations ...string) ([]Job, error) {
+	jobs, err := fetchPlatformJobs(ctx, careerURL, platform, board, maxPages, locations)
 	if errors.Is(err, ErrUnsupportedPlatform) {
 		if found := jsonLDJobs(ctx, careerURL); len(found) > 0 {
 			return found, nil
@@ -168,7 +172,7 @@ func firecrawlMayHelp(err error) bool {
 	return true
 }
 
-func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, maxPages int) ([]Job, error) {
+func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, maxPages int, locations []string) ([]Job, error) {
 	if platform == "" {
 		detected := Detect(ctx, careerURL)
 		platform = detected.Platform
@@ -204,7 +208,7 @@ func fetchPlatformJobs(ctx context.Context, careerURL, platform, board string, m
 		if board != "" {
 			workdayURL = board
 		}
-		return FetchWorkdayJobs(ctx, workdayURL, maxPages)
+		return FetchWorkdayJobs(ctx, workdayURL, maxPages, locations...)
 	case PlatformTalentBrew, "":
 		return FetchTalentBrewJobs(ctx, careerURL, maxPages)
 	default:

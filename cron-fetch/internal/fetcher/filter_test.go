@@ -39,6 +39,44 @@ func TestFilterJobs(t *testing.T) {
 	}
 }
 
+func TestMatchesRole(t *testing.T) {
+	for _, tt := range []struct {
+		title, role string
+		want        bool
+	}{
+		{"Senior Software Engineer (Backend)", "Backend Engineer", true},
+		{"Back-End Engineer", "backend engineer", true},
+		{"Full-Stack Developer", "Full stack developer", true},
+		{"JAVA Fullstack Developer - ITO", "Full stack developer", true},
+		{"Software Engr II", "software engineer", true},
+		{"Engineers, Backend", "backend engineer", true},
+		{"Backend Engineering Manager", "backend engineer", true}, // contains it as written
+		{"Senior C++ Developer", "developer c++", true},
+		{"Senior C Developer", "developer c++", false},
+		{"Maintenance Engineer", "AI engineer", false},
+		{"Production Manager", "manager product", false},
+		{"Frontend Engineer", "backend engineer", false},
+		{"Engineer", " - ", false},
+	} {
+		if got := matchesRole(tt.title, tt.role); got != tt.want {
+			t.Errorf("matchesRole(%q, %q) = %v, want %v", tt.title, tt.role, got, tt.want)
+		}
+	}
+}
+
+func TestMatchesLocation_Bangalore(t *testing.T) {
+	for _, filter := range []string{"Bangalore", "Bengaluru", "Banglore", "banglore, India"} {
+		for _, location := range []string{"Bangalore, India", "Bengaluru, Karnataka, India"} {
+			if !matchesLocation(Job{Location: location}, filter) {
+				t.Errorf("filter %q doesn't match %q", filter, location)
+			}
+		}
+		if matchesLocation(Job{Location: "Mumbai, India"}, filter) {
+			t.Errorf("filter %q matches Mumbai", filter)
+		}
+	}
+}
+
 func TestFilterJobs_Experience(t *testing.T) {
 	junior := Job{ID: "1", Title: "Engineer"}.withExperience("0-2 years of experience required")
 	mid := Job{ID: "2", Title: "Engineer"}.withExperience("3-5 years of experience required")
