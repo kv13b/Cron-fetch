@@ -26,9 +26,15 @@ var spire2growWorkspaces = map[string]string{
 	"careers.myntra.com": "MYNTRA-93as3",
 }
 
+// spire2growJobSites is where each workspace's job pages are:
+// <site>/jobs/<display ID>, as the site's own Share button links to them.
+var spire2growJobSites = map[string]string{
+	"MYNTRA-93as3": "https://jobs.myntra.com",
+}
+
 // FetchSpire2GrowJobs reads a spire2grow workspace's open requisitions
-// through the public API its career sites use. careerURL is used as each
-// job's link, since the API gives no per-job page address.
+// through the public API its career sites use. Jobs link to careerURL where
+// their own page isn't known.
 func FetchSpire2GrowJobs(ctx context.Context, workspace, careerURL string, maxPages int) ([]Job, error) {
 	if workspace == "" {
 		return nil, ErrMissingBoard
@@ -67,11 +73,15 @@ func FetchSpire2GrowJobs(ctx context.Context, workspace, careerURL string, maxPa
 				}
 				locations = append(locations, loc)
 			}
-			id := jsonText(e.ID)
+			id, displayID := jsonText(e.ID), jsonText(e.DisplayID)
 			if id == "" {
-				id = jsonText(e.DisplayID)
+				id = displayID
 			}
-			job := Job{ID: id, Title: strings.TrimSpace(e.JobTitle), Location: joinUnique(locations), URL: careerURL}
+			link := careerURL
+			if site := spire2growJobSites[workspace]; site != "" && displayID != "" {
+				link = site + "/jobs/" + url.PathEscape(displayID)
+			}
+			job := Job{ID: id, Title: strings.TrimSpace(e.JobTitle), Location: joinUnique(locations), URL: link}
 			if e.Experience != nil {
 				job = job.withMonths(e.Experience.From, e.Experience.To)
 			}

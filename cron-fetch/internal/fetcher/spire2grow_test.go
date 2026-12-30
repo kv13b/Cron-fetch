@@ -32,9 +32,10 @@ func TestFetchSpire2GrowJobs(t *testing.T) {
 	defer srv.Close()
 	old := spire2growAPIBase
 	spire2growAPIBase = srv.URL
-	defer func() { spire2growAPIBase = old }()
+	spire2growJobSites["ACME-1"] = "https://jobs.acme.test"
+	defer func() { spire2growAPIBase = old; delete(spire2growJobSites, "ACME-1") }()
 
-	jobs, err := FetchJobs(context.Background(), "https://jobs.acme.test", PlatformSpire2Grow, "ACME-1", 5)
+	jobs, err := FetchJobs(context.Background(), "https://careers.acme.test", PlatformSpire2Grow, "ACME-1", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,9 +43,9 @@ func TestFetchSpire2GrowJobs(t *testing.T) {
 		t.Fatalf("got %d jobs from pages %v, want 3 from pages 1 and 2", len(jobs), pages)
 	}
 	want := []Job{
-		{ID: "r1", Title: "Backend Engineer", Location: "Bengaluru, Karnataka, India; Mumbai, India", URL: "https://jobs.acme.test", Experience: "8-12 years"},
-		{ID: "7", Title: "Designer", URL: "https://jobs.acme.test"},
-		{ID: "J-3", Title: "Analyst", URL: "https://jobs.acme.test", Experience: "0-2 years"},
+		{ID: "r1", Title: "Backend Engineer", Location: "Bengaluru, Karnataka, India; Mumbai, India", URL: "https://jobs.acme.test/jobs/J-1", Experience: "8-12 years"},
+		{ID: "7", Title: "Designer", URL: "https://careers.acme.test"},
+		{ID: "J-3", Title: "Analyst", URL: "https://jobs.acme.test/jobs/J-3", Experience: "0-2 years"},
 	}
 	for i, w := range want {
 		g := jobs[i]
@@ -58,7 +59,7 @@ func TestFetchSpire2GrowJobs(t *testing.T) {
 		t.Errorf("min 5 years kept %d jobs, want 2 (Designer has no range so it stays)", len(got))
 	}
 
-	if p, b := DetectPlatform("https://jobs.myntra.com/home"); p != PlatformSpire2Grow || b != "MYNTRA-93as3" {
+	if p, b := DetectPlatform("https://jobs.myntra.com/home"); p != PlatformSpire2Grow || spire2growJobSites[b] != "https://jobs.myntra.com" {
 		t.Errorf("DetectPlatform(myntra) = %q, %q", p, b)
 	}
 }
