@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import FilterBar from '../components/FilterBar'
 import GoOnlineToggle from '../components/GoOnlineToggle'
 import NearbyMap from '../components/NearbyMap'
-import { fetchNearby, fetchNearbyPlaces, setCompanyLocation } from '../services/nearbyService'
+import { fetchNearby, fetchNearbyPlaces, findArea, setCompanyLocation } from '../services/nearbyService'
 import type { Company, NearbyCompany, NearbyPlace, TrackPrefill } from '../services/nearbyService'
 import { fetchCompanies } from '../store/companies/companiesThunks'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
+import { setArea } from '../store/presence'
 
 const RADIUS_KM = 10
 // Used when the browser can't or won't share a location (central Bangalore).
@@ -22,11 +23,16 @@ function NearbyPage() {
   const token = useAppSelector((s) => s.auth.token)
   const companies = useAppSelector((s) => s.companies.companies) as Company[]
 
-  const [position, setPosition] = useState<[number, number] | null>(null)
+  // The area set by hand wins over the browser's guess, which can be cities away.
+  const area = useAppSelector((s) => s.presence.area)
+  const [detected, setDetected] = useState<[number, number] | null>(null)
+  const position = useMemo<[number, number] | null>(() => (area ? [area.lat, area.lng] : detected), [area, detected])
+  const [areaText, setAreaText] = useState('')
+  const [findingArea, setFindingArea] = useState(false)
   const [locationNote, setLocationNote] = useState<string | null>(null)
   const [nearby, setNearby] = useState<NearbyCompany[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [pickingFor, setPickingFor] = useState<Company | null>(null)
+  const [pickingFor, setPickingFor] = useState<Company | 'me' | null>(null)
   const [places, setPlaces] = useState<NearbyPlace[]>([])
   const [placesLoading, setPlacesLoading] = useState(false)
   const [placesError, setPlacesError] = useState<string | null>(null)
@@ -36,18 +42,22 @@ function NearbyPage() {
   const locate = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationNote('This browser has no location support. Showing central Bangalore.')
-      setPosition(FALLBACK_POSITION)
+      setDetected(FALLBACK_POSITION)
       return
     }
     setLocationNote('Finding your location…')
     navigator.geolocation.getCurrentPosition(
       (p) => {
-        setLocationNote(null)
-        setPosition([p.coords.latitude, p.coords.longitude])
+        setLocationNote(
+          p.coords.accuracy > RADIUS_KM * 1000
+            ? 'Your browser only knows roughly where you are. If the map is wrong, set your area above.'
+            : null,
+        )
+        setDetected([p.coords.latitude, p.coords.longitude])
       },
       () => {
-        setLocationNote('Location blocked or unavailable. Showing central Bangalore.')
-        setPosition(FALLBACK_POSITION)
+        setLocationNote('Location blocked or unavailable. Showing central Bangalore. You can set your area above.')
+        setDetected(FALLBACK_POSITION)
       },
       { enableHighAccuracy: true, timeout: 10000 },
     )
@@ -64,9 +74,12 @@ function NearbyPage() {
   }, [position, token])
 
   useEffect(() => {
-    locate()
+    if (!area) locate()
+  }, [area, locate])
+
+  useEffect(() => {
     dispatch(fetchCompanies())
-  }, [locate, dispatch])
+  }, [dispatch])
 
   useEffect(() => {
     loadNearby()
@@ -77,6 +90,7 @@ function NearbyPage() {
   useEffect(() => {
     if (!position) return
     let cancelled = false
+    setPlaces([]) // don't show the last area's offices while this one loads
     setPlacesLoading(true)
     setPlacesError(null)
     fetchNearbyPlaces(token, position[0], position[1], RADIUS_KM)
@@ -125,8 +139,29 @@ function NearbyPage() {
     if (!pickingFor) return
     const company = pickingFor
     setPickingFor(null)
+    if (company === 'me') {
+      dispatch(setArea({ name: 'the spot you picked', lat, lng }))
+      return
+    }
     saveLocation(company, { office_address: company.office_address, lat, lng })
   }
+
+  const submitArea = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setFindingArea(true)
+    try {
+      dispatch(setArea(await findArea(token, areaText.trim())))
+      setAreaText('')
+      setPickingFor(null)
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not find that area')
+    } finally {
+      setFindingArea(false)
+    }
+  }
+
+  const counts = `${nearby.length} tracked · ${placesLoading ? 'finding companies around you…' : `${untrackedPlaces.length} more around you`}`
 
   return (
     <section className="dashboard">
@@ -140,20 +175,48 @@ function NearbyPage() {
         <FilterBar />
 
         <div className="card nearby">
+          <form className="nearby__area" onSubmit={submitArea}>
+            <input
+              className="input"
+              aria-label="Your area"
+              placeholder="Your area, e.g. Udupi, Karnataka"
+              value={areaText}
+              onChange={(e) => setAreaText(e.target.value)}
+            />
+            <button type="submit" className="btn btn--primary btn--sm" disabled={findingArea || areaText.trim() === ''}>
+              {findingArea ? 'Finding…' : 'Set my area'}
+            </button>
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              disabled={!position}
+              onClick={() => setPickingFor('me')}
+            >
+              Pick on map
+            </button>
+          </form>
+
           <div className="nearby__bar">
-            <span className="form-hint">
-              {pickingFor
-                ? `Click the map to place ${pickingFor.name}'s office.`
-                : (locationNote ??
-                  `${nearby.length} tracked · ${placesLoading ? 'finding companies around you…' : `${untrackedPlaces.length} more around you`}`)}
+            <span className="form-hint" role="status">
+              {pickingFor === 'me'
+                ? 'Click the map where you are.'
+                : pickingFor
+                  ? `Click the map to place ${pickingFor.name}'s office.`
+                  : area
+                    ? `Around ${area.name} · ${counts}`
+                    : (locationNote ?? counts)}
             </span>
             {pickingFor ? (
               <button type="button" className="btn btn--secondary btn--sm" onClick={() => setPickingFor(null)}>
                 Cancel
               </button>
             ) : (
-              <button type="button" className="btn btn--secondary btn--sm" onClick={locate}>
-                Refresh location
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                onClick={() => (area ? dispatch(setArea(null)) : locate())}
+              >
+                {area ? "Use browser's location" : 'Refresh location'}
               </button>
             )}
           </div>

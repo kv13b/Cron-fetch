@@ -24,6 +24,16 @@ export const setCompanyLocation = (
   body: { office_address?: string; lat?: number; lng?: number },
 ) => request<Company>(`/companies/${id}/location`, { method: 'PUT', body, token })
 
+// Where the user says they are, when the browser gets it wrong.
+export interface Area {
+  name: string
+  lat: number
+  lng: number
+}
+
+export const findArea = (token: string | null, address: string) =>
+  request<Area>(`/geocode?address=${encodeURIComponent(address)}`, { token })
+
 // An office from OpenStreetMap near the user, tracked or not.
 export interface NearbyPlace {
   id: string

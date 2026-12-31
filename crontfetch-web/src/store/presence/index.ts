@@ -1,2 +1,2 @@
-export { default as presenceReducer, setOnline } from './presenceSlice'
+export { default as presenceReducer, setArea, setOnline } from './presenceSlice'
 export type { PresenceState } from './presenceSlice'
