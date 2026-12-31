@@ -66,16 +66,8 @@ func SetCompanyLocation(pool *pgxpool.Pool, geocoder Geocoder) http.HandlerFunc 
 			}
 			place = &geo.Place{Lat: *req.Lat, Lng: *req.Lng}
 		case req.OfficeAddress != "":
-			ctx, cancel := context.WithTimeout(r.Context(), geocodeTimeout)
-			p, err := geocoder.Geocode(ctx, req.OfficeAddress)
-			cancel()
-			if errors.Is(err, geo.ErrNotFound) {
-				writeError(w, http.StatusBadRequest, "couldn't find that address; try a fuller address or drop a pin on the map")
-				return
-			}
-			if err != nil {
-				slog.Error("company location: geocoding", "error", err, "address", req.OfficeAddress)
-				writeError(w, http.StatusBadGateway, "address lookup failed, try again or drop a pin on the map")
+			p, ok := findAddress(w, r, geocoder, req.OfficeAddress)
+			if !ok {
 				return
 			}
 			place = &p
@@ -96,6 +88,42 @@ func SetCompanyLocation(pool *pgxpool.Pool, geocoder Geocoder) http.HandlerFunc 
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(company)
+	}
+}
+
+// findAddress looks an address up. If it can't, it writes the error response
+// and returns false.
+func findAddress(w http.ResponseWriter, r *http.Request, geocoder Geocoder, address string) (geo.Place, bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), geocodeTimeout)
+	defer cancel()
+	place, err := geocoder.Geocode(ctx, address)
+	if errors.Is(err, geo.ErrNotFound) {
+		writeError(w, http.StatusBadRequest, "couldn't find that address; try a fuller address or drop a pin on the map")
+		return geo.Place{}, false
+	}
+	if err != nil {
+		slog.Error("address lookup", "error", err)
+		writeError(w, http.StatusBadGateway, "address lookup failed, try again or drop a pin on the map")
+		return geo.Place{}, false
+	}
+	return place, true
+}
+
+// Geocode handles GET /geocode?address=: finds a place by name, for a user
+// setting their own location. Nothing is saved.
+func Geocode(geocoder Geocoder) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		address := strings.TrimSpace(r.URL.Query().Get("address"))
+		if address == "" {
+			writeError(w, http.StatusBadRequest, "address is required")
+			return
+		}
+		place, ok := findAddress(w, r, geocoder, address)
+		if !ok {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"name": place.Name, "lat": place.Lat, "lng": place.Lng})
 	}
 }
 

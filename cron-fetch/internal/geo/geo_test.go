@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -44,7 +45,7 @@ func TestNominatim_Geocode(t *testing.T) {
 			w.Write([]byte(`[]`))
 			return
 		}
-		w.Write([]byte(`[{"lat":"12.9716","lon":"77.5946","place_id":42}]`))
+		w.Write([]byte(`[{"lat":"12.9716","lon":"77.5946","place_id":42,"display_name":"MG Road, Bengaluru, India"}]`))
 	}))
 	defer srv.Close()
 
@@ -55,7 +56,7 @@ func TestNominatim_Geocode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Lat != 12.9716 || p.Lng != 77.5946 || p.PlaceID != "osm:42" {
+	if p.Lat != 12.9716 || p.Lng != 77.5946 || p.PlaceID != "osm:42" || p.Name != "MG Road, Bengaluru, India" {
 		t.Errorf("Geocode() = %+v", p)
 	}
 	if gotUA == "" {
@@ -64,5 +65,18 @@ func TestNominatim_Geocode(t *testing.T) {
 
 	if _, err := n.Geocode(context.Background(), "nowhere"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Geocode(nowhere) error = %v, want ErrNotFound", err)
+	}
+}
+
+// Errors are logged, and the address may be where a user is.
+func TestNominatim_ErrorHidesAddress(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // nothing listens here any more
+	n := NewNominatim()
+	n.BaseURL = srv.URL
+
+	_, err := n.Geocode(context.Background(), "Udupi")
+	if err == nil || strings.Contains(err.Error(), "Udupi") {
+		t.Errorf("Geocode() error = %v, want one without the address", err)
 	}
 }

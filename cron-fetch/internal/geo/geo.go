@@ -44,6 +44,7 @@ type Place struct {
 	Lat     float64
 	Lng     float64
 	PlaceID string
+	Name    string // in full, e.g. "Udupi, Karnataka, India"
 }
 
 // Nominatim geocodes addresses with nominatim.openstreetmap.org. Its usage
@@ -89,6 +90,10 @@ func (n *Nominatim) Geocode(ctx context.Context, address string) (Place, error) 
 
 	resp, err := n.Client.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // drops the URL: it holds the address, which may be where a user is
+		}
 		return Place{}, fmt.Errorf("geocoding: %w", err)
 	}
 	defer resp.Body.Close()
@@ -101,6 +106,7 @@ func (n *Nominatim) Geocode(ctx context.Context, address string) (Place, error) 
 		Lat     string `json:"lat"`
 		Lon     string `json:"lon"`
 		PlaceID int64  `json:"place_id"`
+		Name    string `json:"display_name"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&results); err != nil {
 		return Place{}, fmt.Errorf("geocoding: decoding response: %w", err)
@@ -114,5 +120,5 @@ func (n *Nominatim) Geocode(ctx context.Context, address string) (Place, error) 
 	if err1 != nil || err2 != nil {
 		return Place{}, fmt.Errorf("geocoding: bad coordinates %q,%q", results[0].Lat, results[0].Lon)
 	}
-	return Place{Lat: lat, Lng: lng, PlaceID: "osm:" + strconv.FormatInt(results[0].PlaceID, 10)}, nil
+	return Place{Lat: lat, Lng: lng, PlaceID: "osm:" + strconv.FormatInt(results[0].PlaceID, 10), Name: results[0].Name}, nil
 }

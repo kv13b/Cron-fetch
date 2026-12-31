@@ -75,6 +75,7 @@ func main() {
 	mux.Handle("GET /companies/{id}/jobs", middleware.Auth(cfg.JWTSecret)(handlers.CompanyJobs(pool)))
 	mux.Handle("DELETE /companies/{id}", middleware.Auth(cfg.JWTSecret)(handlers.DeleteCompany(pool)))
 	mux.Handle("PUT /companies/{id}/location", middleware.Auth(cfg.JWTSecret)(handlers.SetCompanyLocation(pool, geocoder)))
+	mux.Handle("GET /geocode", middleware.Auth(cfg.JWTSecret)(handlers.Geocode(geocoder)))
 	mux.Handle("GET /nearby", middleware.Auth(cfg.JWTSecret)(handlers.Nearby(pool)))
 	mux.Handle("GET /career-page", middleware.Auth(cfg.JWTSecret)(handlers.FindCareerPage()))
 	mux.Handle("GET /nearby/places", middleware.Auth(cfg.JWTSecret)(handlers.NearbyPlaces(places)))
