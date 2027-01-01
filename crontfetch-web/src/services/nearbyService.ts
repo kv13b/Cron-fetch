@@ -34,6 +34,20 @@ export interface Area {
 export const findArea = (token: string | null, address: string) =>
   request<Area>(`/geocode?address=${encodeURIComponent(address)}`, { token })
 
+// A town or neighbourhood offered while the user types.
+export interface AreaSuggestion {
+  name: string
+  region: string
+  lat: number
+  lng: number
+}
+
+export const suggestAreas = (token: string | null, q: string, near: [number, number] | null) =>
+  request<AreaSuggestion[]>(
+    `/geocode/suggest?q=${encodeURIComponent(q)}${near ? `&lat=${near[0]}&lng=${near[1]}` : ''}`,
+    { token },
+  )
+
 // An office from OpenStreetMap near the user, tracked or not.
 export interface NearbyPlace {
   id: string

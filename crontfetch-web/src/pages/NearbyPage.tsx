@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import AreaSearch from '../components/AreaSearch'
 import FilterBar from '../components/FilterBar'
 import GoOnlineToggle from '../components/GoOnlineToggle'
 import NearbyMap from '../components/NearbyMap'
-import { fetchNearby, fetchNearbyPlaces, findArea, setCompanyLocation } from '../services/nearbyService'
+import { fetchNearby, fetchNearbyPlaces, setCompanyLocation } from '../services/nearbyService'
 import type { Company, NearbyCompany, NearbyPlace, TrackPrefill } from '../services/nearbyService'
 import { fetchCompanies } from '../store/companies/companiesThunks'
 import { useAppDispatch, useAppSelector } from '../store/hooks'
@@ -27,8 +28,6 @@ function NearbyPage() {
   const area = useAppSelector((s) => s.presence.area)
   const [detected, setDetected] = useState<[number, number] | null>(null)
   const position = useMemo<[number, number] | null>(() => (area ? [area.lat, area.lng] : detected), [area, detected])
-  const [areaText, setAreaText] = useState('')
-  const [findingArea, setFindingArea] = useState(false)
   const [locationNote, setLocationNote] = useState<string | null>(null)
   const [nearby, setNearby] = useState<NearbyCompany[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -140,25 +139,10 @@ function NearbyPage() {
     const company = pickingFor
     setPickingFor(null)
     if (company === 'me') {
-      dispatch(setArea({ name: 'the spot you picked', lat, lng }))
+      dispatch(setArea({ name: 'Spot picked on the map', lat, lng }))
       return
     }
     saveLocation(company, { office_address: company.office_address, lat, lng })
-  }
-
-  const submitArea = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setFindingArea(true)
-    try {
-      dispatch(setArea(await findArea(token, areaText.trim())))
-      setAreaText('')
-      setPickingFor(null)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not find that area')
-    } finally {
-      setFindingArea(false)
-    }
   }
 
   const counts = `${nearby.length} tracked · ${placesLoading ? 'finding companies around you…' : `${untrackedPlaces.length} more around you`}`
@@ -175,26 +159,22 @@ function NearbyPage() {
         <FilterBar />
 
         <div className="card nearby">
-          <form className="nearby__area" onSubmit={submitArea}>
-            <input
-              className="input"
-              aria-label="Your area"
-              placeholder="Your area, e.g. Udupi, Karnataka"
-              value={areaText}
-              onChange={(e) => setAreaText(e.target.value)}
-            />
-            <button type="submit" className="btn btn--primary btn--sm" disabled={findingArea || areaText.trim() === ''}>
-              {findingArea ? 'Finding…' : 'Set my area'}
-            </button>
-            <button
-              type="button"
-              className="btn btn--secondary btn--sm"
-              disabled={!position}
-              onClick={() => setPickingFor('me')}
-            >
-              Pick on map
-            </button>
-          </form>
+          <AreaSearch
+            token={token}
+            current={area?.name ?? ''}
+            near={position}
+            onPick={(a) => {
+              setPickingFor(null)
+              dispatch(setArea(a))
+            }}
+            onUseBrowser={() => {
+              setPickingFor(null)
+              // Clearing the area already asks the browser again.
+              if (area) dispatch(setArea(null))
+              else locate()
+            }}
+            onPickOnMap={() => setPickingFor('me')}
+          />
 
           <div className="nearby__bar">
             <span className="form-hint" role="status">
@@ -203,20 +183,12 @@ function NearbyPage() {
                 : pickingFor
                   ? `Click the map to place ${pickingFor.name}'s office.`
                   : area
-                    ? `Around ${area.name} · ${counts}`
-                    : (locationNote ?? counts)}
+                    ? counts
+                    : (locationNote ?? `Around your current location · ${counts}`)}
             </span>
-            {pickingFor ? (
+            {pickingFor && (
               <button type="button" className="btn btn--secondary btn--sm" onClick={() => setPickingFor(null)}>
                 Cancel
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn--secondary btn--sm"
-                onClick={() => (area ? dispatch(setArea(null)) : locate())}
-              >
-                {area ? "Use browser's location" : 'Refresh location'}
               </button>
             )}
           </div>
@@ -261,7 +233,9 @@ function NearbyPage() {
             <h2>Companies around you</h2>
             {untrackedPlaces.length > 0 && (
               <input
+                type="search"
                 className="input nearby__search"
+                aria-label="Search companies by name"
                 placeholder="Search by name"
                 value={placesQuery}
                 onChange={(e) => setPlacesQuery(e.target.value)}
@@ -282,6 +256,9 @@ function NearbyPage() {
             <p className="form-hint">No offices found around here in OpenStreetMap.</p>
           )}
 
+          {untrackedPlaces.length > 0 && listedPlaces.length === 0 && (
+            <p className="form-hint">No company around you matches “{placesQuery.trim()}”.</p>
+          )}
           {listedPlaces.length > 0 && (
             <ul className="nearby__list">
               {(showAllPlaces ? listedPlaces : listedPlaces.slice(0, LIST_PREVIEW)).map((p) => (

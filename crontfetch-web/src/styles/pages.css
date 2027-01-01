@@ -706,19 +706,62 @@
 
 .nearby__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
 
-.nearby__area {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.area-search {
+  position: relative;
 }
 
-.nearby__area .input {
-  flex: 1 1 240px;
+.area-search .input {
+  width: 100%;
+}
+
+.area-search__panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  right: 0;
+  z-index: 15;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.area-search__panel ul {
+  list-style: none;
+}
+
+.area-search__hint {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
+}
+
+.area-search__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.area-search__option[aria-selected='true'] {
+  background: var(--color-primary-soft);
+}
+
+.area-search__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .nearby-map {
@@ -775,6 +818,8 @@
 }
 
 .nearby__search {
+  flex: 1 1 140px;
+  min-width: 0;
   max-width: 240px;
 }
 
