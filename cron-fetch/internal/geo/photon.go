@@ -92,7 +92,98 @@ func (p *Photon) Fetch(ctx context.Context, lat, lng, radiusKm float64) ([]OSMPl
 	return places, nil
 }
 
+// AreaSuggestion is a town or neighbourhood offered while a user types.
+type AreaSuggestion struct {
+	Name   string  `json:"name"`
+	Region string  `json:"region"` // tells same-named places apart, e.g. "Karnataka, India"
+	Lat    float64 `json:"lat"`
+	Lng    float64 `json:"lng"`
+}
+
+// Suggest returns up to 6 places whose name starts like q, favouring big ones
+// and ones near lat/lng (0,0 for no preference). The point is rounded to a
+// whole degree (~100 km), so Photon never learns where the user is.
+//
+// shortcut: all users share Photon's fair-use limit, and nothing is cached
+// here. Cache by query if suggestions start failing under real traffic.
+func (p *Photon) Suggest(ctx context.Context, q string, lat, lng float64) ([]AreaSuggestion, error) {
+	query := url.Values{"q": {q}, "lang": {"en"}, "limit": {"6"}, "osm_tag": {
+		"place:city", "place:town", "place:village", "place:suburb", "place:neighbourhood",
+	}}
+	if lat != 0 || lng != 0 {
+		query.Set("lat", ftoa(math.Round(lat)))
+		query.Set("lon", ftoa(math.Round(lng)))
+		// Tried by hand: "udu" gives Udupi and "mang" Mangaluru, while
+		// "mumb" still finds Mumbai. The defaults put tiny villages first.
+		query.Set("zoom", "7")
+		query.Set("location_bias_scale", "0.4")
+	}
+	features, err := p.search(ctx, p.BaseURL+"/api/?"+query.Encode())
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]AreaSuggestion, 0, len(features))
+	seen := make(map[string]bool)
+	for _, f := range features {
+		pr := f.Properties
+		region := joinNonEmpty(pr.State, pr.Country)
+		if pr.OSMValue != "city" {
+			region = joinNonEmpty(firstNonEmpty(pr.City, pr.County), region)
+		}
+		if key := pr.Name + "|" + region; pr.Name != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, AreaSuggestion{Name: pr.Name, Region: region, Lat: f.lat(), Lng: f.lng()})
+		}
+	}
+	return out, nil
+}
+
 func (p *Photon) get(ctx context.Context, u string) ([]OSMPlace, error) {
+	features, err := p.search(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	places := make([]OSMPlace, 0, len(features))
+	for _, f := range features {
+		pr := f.Properties
+		places = append(places, OSMPlace{
+			ID:      fmt.Sprintf("osm:%s/%d", photonOSMType(pr.OSMType), pr.OSMID),
+			Name:    pr.Name,
+			Kind:    pr.OSMValue,
+			Address: joinNonEmpty(pr.HouseNumber, pr.Street, firstNonEmpty(pr.District, pr.Locality), pr.City),
+			Lat:     f.lat(),
+			Lng:     f.lng(),
+		})
+	}
+	return places, nil
+}
+
+type photonFeature struct {
+	Geometry struct {
+		Coordinates []float64 `json:"coordinates"` // [lng, lat]
+	} `json:"geometry"`
+	Properties struct {
+		Name        string `json:"name"`
+		OSMType     string `json:"osm_type"`
+		OSMID       int64  `json:"osm_id"`
+		OSMValue    string `json:"osm_value"`
+		HouseNumber string `json:"housenumber"`
+		Street      string `json:"street"`
+		District    string `json:"district"`
+		Locality    string `json:"locality"`
+		City        string `json:"city"`
+		County      string `json:"county"`
+		State       string `json:"state"`
+		Country     string `json:"country"`
+	} `json:"properties"`
+}
+
+func (f photonFeature) lat() float64 { return f.Geometry.Coordinates[1] }
+func (f photonFeature) lng() float64 { return f.Geometry.Coordinates[0] }
+
+// search runs one Photon request, leaving out results without coordinates.
+func (p *Photon) search(ctx context.Context, u string) ([]photonFeature, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -101,7 +192,7 @@ func (p *Photon) get(ctx context.Context, u string) ([]OSMPlace, error) {
 
 	resp, err := p.Client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, withoutURL(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -109,43 +200,19 @@ func (p *Photon) get(ctx context.Context, u string) ([]OSMPlace, error) {
 	}
 
 	var body struct {
-		Features []struct {
-			Geometry struct {
-				Coordinates []float64 `json:"coordinates"` // [lng, lat]
-			} `json:"geometry"`
-			Properties struct {
-				Name        string `json:"name"`
-				OSMType     string `json:"osm_type"`
-				OSMID       int64  `json:"osm_id"`
-				OSMValue    string `json:"osm_value"`
-				HouseNumber string `json:"housenumber"`
-				Street      string `json:"street"`
-				District    string `json:"district"`
-				Locality    string `json:"locality"`
-				City        string `json:"city"`
-			} `json:"properties"`
-		} `json:"features"`
+		Features []photonFeature `json:"features"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
 
-	places := make([]OSMPlace, 0, len(body.Features))
+	features := body.Features[:0]
 	for _, f := range body.Features {
-		if len(f.Geometry.Coordinates) != 2 {
-			continue
+		if len(f.Geometry.Coordinates) == 2 {
+			features = append(features, f)
 		}
-		pr := f.Properties
-		places = append(places, OSMPlace{
-			ID:      fmt.Sprintf("osm:%s/%d", photonOSMType(pr.OSMType), pr.OSMID),
-			Name:    pr.Name,
-			Kind:    pr.OSMValue,
-			Address: joinNonEmpty(pr.HouseNumber, pr.Street, firstNonEmpty(pr.District, pr.Locality), pr.City),
-			Lat:     f.Geometry.Coordinates[1],
-			Lng:     f.Geometry.Coordinates[0],
-		})
 	}
-	return places, nil
+	return features, nil
 }
 
 // photonOSMType maps Photon's N/W/R to the names Overpass uses, so the same

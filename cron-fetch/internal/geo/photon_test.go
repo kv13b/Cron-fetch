@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,6 +53,45 @@ func TestPhoton_Fetch(t *testing.T) {
 	}
 	if cisco.ID != "osm:way/7" || cisco.Lat != 12.9750 || cisco.Lng != 77.6060 || cisco.Address != "Outer Ring Rd, Panathur, Bengaluru" {
 		t.Errorf("Cisco not mapped: %+v", *cisco)
+	}
+}
+
+func TestPhoton_Suggest(t *testing.T) {
+	var asked url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Query()
+		w.Write([]byte(`{"features":[
+			{"geometry":{"coordinates":[74.7473,13.3419]},"properties":{"name":"Udupi","osm_value":"city","county":"Udupi taluku","state":"Karnataka","country":"India"}},
+			{"geometry":{"coordinates":[75.03,12.44]},"properties":{"name":"Uduma","osm_value":"village","county":"Hosdurg","state":"Kerala","country":"India"}},
+			{"geometry":{"coordinates":[75.04,12.45]},"properties":{"name":"Uduma","osm_value":"village","county":"Hosdurg","state":"Kerala","country":"India"}},
+			{"geometry":{},"properties":{"name":"No coordinates","osm_value":"city"}}]}`))
+	}))
+	defer srv.Close()
+	p := NewPhoton()
+	p.BaseURL = srv.URL
+
+	got, err := p.Suggest(context.Background(), "udu", 12.9716, 77.5946)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AreaSuggestion{
+		{Name: "Udupi", Region: "Karnataka, India", Lat: 13.3419, Lng: 74.7473},
+		{Name: "Uduma", Region: "Hosdurg, Kerala, India", Lat: 12.44, Lng: 75.03},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Suggest() = %+v, want %+v", got, want)
+	}
+	if asked.Get("q") != "udu" || asked.Get("lat") != "13" || asked.Get("lon") != "78" {
+		t.Errorf("asked Photon %v, want the text and only a rough position", asked)
+	}
+
+	if _, err := p.Suggest(context.Background(), "udu", 0, 0); err != nil || asked.Has("lat") {
+		t.Errorf("without a position: error %v, asked %v", err, asked)
+	}
+
+	srv.Close()
+	if _, err := p.Suggest(context.Background(), "udu", 0, 0); err == nil || strings.Contains(err.Error(), "udu") {
+		t.Errorf("error = %v, want one without the typed text", err)
 	}
 }
 

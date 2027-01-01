@@ -47,6 +47,16 @@ type Place struct {
 	Name    string // in full, e.g. "Udupi, Karnataka, India"
 }
 
+// withoutURL drops the URL from a failed request's error, because errors are
+// logged and the URL holds what a user typed, which may be where they are.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
 // Nominatim geocodes addresses with nominatim.openstreetmap.org. Its usage
 // policy allows at most one request per second and requires an identifying
 // User-Agent, so calls are serialised and spaced out.
@@ -90,11 +100,7 @@ func (n *Nominatim) Geocode(ctx context.Context, address string) (Place, error) 
 
 	resp, err := n.Client.Do(req)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err // drops the URL: it holds the address, which may be where a user is
-		}
-		return Place{}, fmt.Errorf("geocoding: %w", err)
+		return Place{}, fmt.Errorf("geocoding: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

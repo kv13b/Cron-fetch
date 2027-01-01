@@ -57,7 +57,8 @@ func main() {
 	// Offices imported with cmd/importplaces come first: instant and
 	// independent of public servers. Areas the import doesn't cover fall
 	// back to Overpass, then Photon (public servers, often overloaded).
-	places := geo.NewPlaces(&geo.DBSource{Pool: pool}, geo.NewOverpass(), geo.NewPhoton())
+	photon := geo.NewPhoton()
+	places := geo.NewPlaces(&geo.DBSource{Pool: pool}, geo.NewOverpass(), photon)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handlers.Health(pool))
@@ -76,6 +77,7 @@ func main() {
 	mux.Handle("DELETE /companies/{id}", middleware.Auth(cfg.JWTSecret)(handlers.DeleteCompany(pool)))
 	mux.Handle("PUT /companies/{id}/location", middleware.Auth(cfg.JWTSecret)(handlers.SetCompanyLocation(pool, geocoder)))
 	mux.Handle("GET /geocode", middleware.Auth(cfg.JWTSecret)(handlers.Geocode(geocoder)))
+	mux.Handle("GET /geocode/suggest", middleware.Auth(cfg.JWTSecret)(handlers.SuggestAreas(photon)))
 	mux.Handle("GET /nearby", middleware.Auth(cfg.JWTSecret)(handlers.Nearby(pool)))
 	mux.Handle("GET /career-page", middleware.Auth(cfg.JWTSecret)(handlers.FindCareerPage()))
 	mux.Handle("GET /nearby/places", middleware.Auth(cfg.JWTSecret)(handlers.NearbyPlaces(places)))
