@@ -97,8 +97,11 @@ For the full list of endpoints and exactly what each does, see
 - **Secrets** (`JWT_SECRET`, `TELEGRAM_BOT_TOKEN`, `DATABASE_URL`) are read
   from environment variables / `.env`, never committed.
 - **Location privacy.** The user's own position is only sent as query
-  parameters to `/nearby` and `/nearby/places`; it isn't stored. Only
-  company office locations are saved.
+  parameters to `/nearby` and `/nearby/places`; it isn't stored. What a
+  user types in the area search goes through `/geocode/suggest` to Photon
+  (with the position rounded to about 100 km) and `/geocode` to Nominatim.
+  The chosen area is kept only in that browser (`localStorage`) until logout.
+  The server leaves the typed text out of its logs. Only company office locations are saved.
 
 ## Scalability and multi-tenancy
 

@@ -250,6 +250,22 @@ Sets where a tracked company's office is.
 - Nominatim allows one request per second, so lookups are queued and spaced
   out server-side.
 
+### `GET /geocode?address=`
+Finds a place by name (e.g. "Udupi, Karnataka") and returns its full name,
+`lat` and `lng`. Used when a user sets their own location by hand. Uses the
+same Nominatim lookup and queue as company addresses. Nothing is saved.
+
+- **Errors:** `400` no address, or one Nominatim can't find; `502` the
+  address lookup service failed.
+
+### `GET /geocode/suggest?q=&lat=&lng=`
+Up to 6 cities, towns, villages and neighbourhoods matching what the user has
+typed so far, from OpenStreetMap's free Photon search. Each has a name,
+region, `lat` and `lng`. With `lat` and `lng`, places around there come first.
+
+- **Errors:** `400` no text, or over 100 characters; `502` Photon failed or
+  took over 5 seconds.
+
 ### `GET /nearby?lat=&lng=&radius_km=`
 The caller's tracked companies whose office is within `radius_km` (default
 10, max 50) of the given point, closest first, each with `distance_km`.

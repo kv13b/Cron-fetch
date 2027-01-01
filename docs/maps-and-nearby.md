@@ -21,7 +21,7 @@ uses free OpenStreetMap (OSM) data instead:
 | Address → coordinates | Nominatim | Max 1 request/second, identifying User-Agent. The server enforces both. |
 | Real companies around a point | OSM extract imported into our Postgres (`cmd/importplaces`) | None at request time. Re-import to refresh. |
 | …fallback for areas not imported | Overpass API (4 mirrors), then Photon | Public servers, often overloaded (see below). |
-| User's position | Browser Geolocation API | Works on `localhost` and HTTPS only. |
+| User's position | Browser Geolocation API, or an area set by hand | The browser one works on `localhost` and HTTPS only. On a laptop it can be a guess, cities away. |
 
 ### Why an import, not live lookups
 
@@ -59,9 +59,9 @@ Karnataka import.
 | `internal/geo/places.go` | `Places`: tries sources in order, caches public-server results for 24 h per ~5 km cell, one lookup at a time, skips a failed source for 10 min, dedupes, filters by radius, sorts by distance. |
 | `internal/geo/db.go` | `DBSource`: reads `osm_places`. First in line, not cached. |
 | `internal/geo/overpass.go` | `Overpass`: 4 mirrors in turn, starting with the last one that worked, 25 s budget. Also the shared OSM tag → place mapping. |
-| `internal/geo/photon.go` | `Photon`: 50 nearest offices plus one search per common company-name word, 2 at a time. Gives up at once if the nearest lookup fails. |
+| `internal/geo/photon.go` | `Photon`: 50 nearest offices plus one search per common company-name word, 2 at a time. Gives up at once if the nearest lookup fails. `Suggest` offers places while a user types. |
 | `cmd/importplaces` | Reads an `.osm.pbf` extract, keeps named offices (`office` = company, it, software, telecommunication, engineering, consulting, research, financial), places building outlines at their centre, replaces `osm_places` in one transaction. Optional `-bbox`. |
-| `internal/handlers/location.go` | The three location routes below. |
+| `internal/handlers/location.go` | The five location routes below. |
 | `internal/fetcher/careerpage.go` | `FindCareerPage`: the company's website plus name-based board lookups on six platforms; boards must have jobs, and name-reporting platforms must match the name. |
 | `internal/handlers/careerpage.go` | `GET /career-page`. |
 | `internal/jobsync/db.go` | A sync refreshes `last_seen_at` (and clears `closed_at`) on jobs it sees again, and sets `closed_at` on the rest. |
@@ -71,6 +71,8 @@ Routes (all need the JWT):
 | Method | Path | Purpose |
 |---|---|---|
 | PUT | `/companies/{id}/location` | Set an office location: `lat`/`lng` (a map pin) or just `office_address` (looked up with Nominatim). `{}` clears it. |
+| GET | `/geocode?address=` | Finds a place by name, for a user setting their own area. Nothing is saved. |
+| GET | `/geocode/suggest?q=&lat=&lng=` | Places matching what the user has typed so far, nearby ones first. |
 | GET | `/nearby?lat=&lng=&radius_km=` | The caller's tracked companies within the radius (default 10 km, max 50), closest first. |
 | GET | `/nearby/places?lat=&lng=&radius_km=` | Real offices around the point, tracked or not, with `source` (`database`, `overpass` or `photon`). |
 | GET | `/career-page?name=&website=` | Suggests a career page for Track. Nothing is saved. |
@@ -86,6 +88,13 @@ zlib instead of a C one; the API build is unaffected.
 - `NearbyMap.tsx`: your position, the 10 km circle, green pins for tracked
   companies, grey pins for other offices. A grey pin's popup has the name,
   distance, address, website (if known) and **Track this company**.
+- **Your own area** (`AreaSearch.tsx`): one search box. Places appear while
+  you type; choose with the mouse, or with the arrow keys and Enter.
+  **Search for "…"** looks up a full address, landmark or PIN code. Opening
+  the empty box offers **Use my current location** and **Pick on the map**.
+  The chosen area wins over the browser's location and is kept in
+  `localStorage` (`myArea`, through `presenceSlice.ts`) until logout. If the
+  browser's own accuracy is worse than 10 km, the page says so.
 - `NearbyPage.tsx`: map; **Companies around you** list with a name search
   and "Show all"; **Office locations** for tracked companies (address
   lookup or pick on map). Offices you already track are hidden from the
@@ -98,7 +107,7 @@ zlib instead of a C one; the API build is unaffected.
   (Max Exp = your own years; areas of interest aren't a company filter).
   After saving, the office location is set automatically and you go back to
   Jobs around me, where it shows as a green pin.
-- `nearbyService.ts`: `fetchNearbyPlaces` and the `TrackPrefill` type.
+- `nearbyService.ts`: `suggestAreas`, `findArea`, `fetchNearbyPlaces` and the `TrackPrefill` type.
 
 ## Tested
 
@@ -158,4 +167,5 @@ zlib instead of a C one; the API build is unaffected.
    second or so (check the note under it), and roles, locations and
    experience come from your filter. Save. It comes back as a green pin.
 6. To fake moving around: Chrome DevTools → ⋮ → More tools → Sensors →
-   Location, then **Refresh location**.
+   Location, then **Use my current location** in the search box. Or search
+   for a place there.

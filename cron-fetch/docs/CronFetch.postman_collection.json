@@ -359,6 +359,46 @@
           ]
         },
         {
+          "name": "GET /geocode (find a place by name)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/geocode?address=Udupi%2C%20Karnataka"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has coordinates\", () => pm.expect(pm.response.json().lat).to.be.a(\"number\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /geocode/suggest (places while typing)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/geocode/suggest?q=udu&lat=12.97&lng=77.59"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"is an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "GET /nearby",
           "request": {
             "method": "GET",

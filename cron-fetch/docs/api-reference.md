@@ -438,6 +438,46 @@ or just an address, which the server looks up (Nominatim, OpenStreetMap):
 | 404 | `{"error":"company not found"}` | |
 | 502 | `{"error":"address lookup failed, try again or drop a pin on the map"}` | Nominatim errored or timed out |
 
+## `GET /geocode`
+
+Auth: required. `GET /geocode?address=Udupi, Karnataka` (URL-encoded)
+
+Finds a place by name, so a user can set their own location by hand when the
+browser gets it wrong. Nothing is saved. Can take a second or two.
+
+**Success — `200`**
+```json
+{ "name": "Udupi, Udupi taluk, Udupi, Karnataka, India", "lat": 13.3419, "lng": 74.7473 }
+```
+
+**Errors**
+| Status | Body | When |
+|---|---|---|
+| 400 | `{"error":"address is required"}` | missing or blank |
+| 400 | `{"error":"couldn't find that address; try a fuller address or drop a pin on the map"}` | no geocoding result |
+| 401 | `{"error":"missing or invalid authorization token"}` | |
+| 502 | `{"error":"address lookup failed, try again or drop a pin on the map"}` | Nominatim errored or timed out |
+
+## `GET /geocode/suggest`
+
+Auth: required. `GET /geocode/suggest?q=udu&lat=12.97&lng=77.59`
+
+Suggests cities, towns, villages and neighbourhoods while a user types.
+Wait for a short pause in typing before calling it. `lat` and `lng` are
+optional: places around there come first.
+
+**Success — `200`** — up to 6 places, `[]` if none:
+```json
+[ { "name": "Udupi", "region": "Karnataka, India", "lat": 13.3419, "lng": 74.7473 } ]
+```
+
+**Errors**
+| Status | Body | When |
+|---|---|---|
+| 400 | `{"error":"q must be 1 to 100 characters"}` | missing, blank or too long |
+| 401 | `{"error":"missing or invalid authorization token"}` | |
+| 502 | `{"error":"suggestions aren't available right now"}` | Photon errored or took over 5 seconds. `GET /geocode` still works |
+
 ## `GET /nearby`
 
 Auth: required. `GET /nearby?lat=12.9716&lng=77.5946&radius_km=10`
